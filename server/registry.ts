@@ -65,6 +65,37 @@ export const PHASE2_API_EXCHANGES: Record<
     wallet_endpoint: 'GET /v1/status/wallet (JWT Auth)',
     env_keys: ['UPBIT_API_KEY', 'UPBIT_API_SECRET'],
   },
+  // Moved from Phase 1 (no verified public No-API Deposit/Withdraw endpoint)
+  indodax: {
+    name: 'Indodax',
+    code: 'IDX',
+    wallet_endpoint: 'Requires authenticated wallet endpoint',
+    env_keys: ['INDODAX_API_KEY', 'INDODAX_API_SECRET'],
+  },
+  toobit: {
+    name: 'Toobit',
+    code: 'TBT',
+    wallet_endpoint: 'Requires authenticated wallet endpoint',
+    env_keys: ['TOOBIT_API_KEY', 'TOOBIT_API_SECRET'],
+  },
+  blofin: {
+    name: 'BloFin',
+    code: 'BLF',
+    wallet_endpoint: 'Requires authenticated wallet endpoint',
+    env_keys: ['BLOFIN_API_KEY', 'BLOFIN_API_SECRET', 'BLOFIN_PASSPHRASE'],
+  },
+  weex: {
+    name: 'WEEX',
+    code: 'WEX',
+    wallet_endpoint: 'Requires authenticated wallet endpoint',
+    env_keys: ['WEEX_API_KEY', 'WEEX_API_SECRET', 'WEEX_PASSPHRASE'],
+  },
+  aster: {
+    name: 'Aster',
+    code: 'AST',
+    wallet_endpoint: 'Requires authenticated wallet endpoint',
+    env_keys: ['ASTER_API_KEY', 'ASTER_API_SECRET'],
+  },
 };
 
 export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
@@ -352,59 +383,6 @@ export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
     public_ticker_url: 'https://api.exmo.com/v1.1/ticker',
   },
 
-  // --- Tier C: Public Price Feeds (D/W status shown as 'Check' without API key) ---
-  indodax: {
-    id: 'indodax',
-    name: 'Indodax',
-    code: 'IDX',
-    ccxt_id: 'indodax',
-    ws_supported: false,
-    taker_fee: 0.003,
-    trade_url_template: 'https://indodax.com/market/{base}{quote}',
-    wallet_api_type: 'check_only',
-    notes: 'Public price feed; D/W status marked Check',
-  },
-  toobit: {
-    id: 'toobit',
-    name: 'Toobit',
-    code: 'TBT',
-    ccxt_id: 'toobit',
-    ws_supported: true,
-    taker_fee: 0.001,
-    trade_url_template: 'https://www.toobit.com/en-US/spot/{base}_{quote}',
-    wallet_api_type: 'check_only',
-    notes: 'Public price feed via ccxt/ccxt.pro; D/W status marked Check',
-  },
-  blofin: {
-    id: 'blofin',
-    name: 'BloFin',
-    code: 'BLF',
-    ccxt_id: 'blofin',
-    ws_supported: true,
-    taker_fee: 0.001,
-    trade_url_template: 'https://blofin.com/spot/{base}-{quote}',
-    wallet_api_type: 'check_only',
-  },
-  weex: {
-    id: 'weex',
-    name: 'WEEX',
-    code: 'WEX',
-    ccxt_id: 'weex',
-    ws_supported: true,
-    taker_fee: 0.001,
-    trade_url_template: 'https://www.weex.com/spot/{base}-{quote}',
-    wallet_api_type: 'check_only',
-  },
-  aster: {
-    id: 'aster',
-    name: 'Aster',
-    code: 'AST',
-    ccxt_id: 'aster',
-    ws_supported: true,
-    taker_fee: 0.001,
-    trade_url_template: 'https://www.asterdex.com/en/trade/pro/spot/{base}{quote}',
-    wallet_api_type: 'check_only',
-  },
 };
 
 export function formatTradeUrl(meta: ExchangeMeta, base: string, quote: string): string {
