@@ -309,7 +309,7 @@ export class ArbitrageEngine {
     };
 
     return {
-      opportunities: opportunities.slice(0, 250),
+      opportunities,
       stats,
     };
   }
