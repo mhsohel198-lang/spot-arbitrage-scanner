@@ -213,39 +213,6 @@ PUBLIC_EXCHANGES: Dict[str, ExchangeMeta] = {
         public_ticker_url="https://api.exmo.com/v1.1/ticker",
     ),
 
-    # --- Tier C: Public Price Feeds (D/W status shown as 'Check' without API key) ---
-    "indodax": ExchangeMeta(
-        id="indodax", name="Indodax", code="IDX", ccxt_id="indodax", ws_supported=False,
-        taker_fee=0.003,
-        trade_url_template="https://indodax.com/market/{base}{quote}",
-        wallet_api_type="check_only",
-        notes="Public price feed; D/W status marked Check",
-    ),
-    "toobit": ExchangeMeta(
-        id="toobit", name="Toobit", code="TBT", ccxt_id="toobit", ws_supported=True,
-        taker_fee=0.001,
-        trade_url_template="https://www.toobit.com/en-US/spot/{base}_{quote}",
-        wallet_api_type="check_only",
-        notes="Public price feed via ccxt/ccxt.pro; D/W status marked Check",
-    ),
-    "blofin": ExchangeMeta(
-        id="blofin", name="BloFin", code="BLF", ccxt_id="blofin", ws_supported=True,
-        taker_fee=0.001,
-        trade_url_template="https://blofin.com/spot/{base}-{quote}",
-        wallet_api_type="check_only",
-    ),
-    "weex": ExchangeMeta(
-        id="weex", name="WEEX", code="WEX", ccxt_id="weex", ws_supported=True,
-        taker_fee=0.001,
-        trade_url_template="https://www.weex.com/spot/{base}-{quote}",
-        wallet_api_type="check_only",
-    ),
-    "aster": ExchangeMeta(
-        id="aster", name="Aster", code="AST", ccxt_id="aster", ws_supported=True,
-        taker_fee=0.001,
-        trade_url_template="https://www.asterdex.com/en/trade/pro/spot/{base}{quote}",
-        wallet_api_type="check_only",
-    ),
 }
 
 

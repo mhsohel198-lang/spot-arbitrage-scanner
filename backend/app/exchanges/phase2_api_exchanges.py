@@ -51,4 +51,35 @@ PHASE2_API_EXCHANGES = {
         "wallet_endpoint": "GET /v1/status/wallet (JWT Auth)",
         "env_keys": ["UPBIT_API_KEY", "UPBIT_API_SECRET"],
     },
+    # Moved from Phase 1 (no verified public No-API Deposit/Withdraw endpoint)
+    "indodax": {
+        "name": "Indodax",
+        "code": "IDX",
+        "wallet_endpoint": "Requires authenticated wallet endpoint",
+        "env_keys": ["INDODAX_API_KEY", "INDODAX_API_SECRET"],
+    },
+    "toobit": {
+        "name": "Toobit",
+        "code": "TBT",
+        "wallet_endpoint": "Requires authenticated wallet endpoint",
+        "env_keys": ["TOOBIT_API_KEY", "TOOBIT_API_SECRET"],
+    },
+    "blofin": {
+        "name": "BloFin",
+        "code": "BLF",
+        "wallet_endpoint": "Requires authenticated wallet endpoint",
+        "env_keys": ["BLOFIN_API_KEY", "BLOFIN_API_SECRET", "BLOFIN_PASSPHRASE"],
+    },
+    "weex": {
+        "name": "WEEX",
+        "code": "WEX",
+        "wallet_endpoint": "Requires authenticated wallet endpoint",
+        "env_keys": ["WEEX_API_KEY", "WEEX_API_SECRET", "WEEX_PASSPHRASE"],
+    },
+    "aster": {
+        "name": "Aster",
+        "code": "AST",
+        "wallet_endpoint": "Requires authenticated wallet endpoint",
+        "env_keys": ["ASTER_API_KEY", "ASTER_API_SECRET"],
+    },
 }

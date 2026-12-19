@@ -3,7 +3,7 @@
 Full-stack, fault-tolerant spot arbitrage scanner built with **FastAPI + `ccxt`/`ccxt.pro` + SQLite WAL** (backend) and **React + TypeScript + Tailwind CSS** (frontend).
 
 ## Features
-- **30 Phase 1 Public Exchanges (Zero API Keys Required)** with live public Deposit/Withdraw status polling and chain normalization.
+- **25 Phase 1 Public Exchanges (Zero API Keys Required)** with live auto-verified public Deposit/Withdraw status polling and chain normalization.
 - **24/7 Self-Healing Architecture:** Isolated per-exchange asyncio workers, `ccxt.pro` WebSocket with automatic REST fallback, exponential backoff reconnect, internal heartbeat watchdog, plus Docker (`restart: always`), systemd, and PM2 configs.
 - **Spot Scanner Drawer:** Editable top config (Feed 5s–10m/Live/Manual, independent Buy/Sell exchange matrix, Hide Collisions, Open Wallets, Transfer Fee, Transit Risk, Break-Even Met, Hide Thin Books, Strict Same-Chain, Anti-Spoof L2+/L3+/L4, Alerts) + live arbitrage table with L2 Order Book inspection modal.
 - **Scan Analytics Drawer:** 24-hour profitable opportunities KPIs, hourly bar chart, running-hour live breakdown, and Exchange × Hour 24h heatmap matrix.
