@@ -1,0 +1,5 @@
+{
+  "name": "SpreadDesk — 24/7 Spot Arbitrage Scanner",
+  "description": "Real-time spot arbitrage scanner across 30 no-API public cryptocurrency exchanges with live wallet status, L2 order books, 24h scan analytics, and exchange health monitoring.",
+  "requestFramePermissions": []
+}
