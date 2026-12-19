@@ -1,0 +1,17 @@
+[Unit]
+Description=SpreadDesk 24/7 Spot Arbitrage Scanner Backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/antigravity/spot-arbitrage-scanner/backend
+ExecStart=/home/antigravity/spot-arbitrage-scanner/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --ws-ping-interval 20 --ws-ping-timeout 20
+Restart=always
+RestartSec=3
+StartLimitIntervalSec=0
+LimitNOFILE=65536
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

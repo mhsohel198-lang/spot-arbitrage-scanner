@@ -1,0 +1,44 @@
+services:
+  scanner-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: spot-scanner-backend
+    restart: always
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - scanner_data:/app/data
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "25m"
+        max-file: "5"
+
+  scanner-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: spot-scanner-frontend
+    restart: always
+    depends_on:
+      scanner-backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  scanner_data:
