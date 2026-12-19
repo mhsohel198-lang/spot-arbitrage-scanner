@@ -63,9 +63,11 @@ export interface ArbitrageOpportunity {
   base: string;
   quote: string;
   buy_exchange: string;
+  buy_exchange_name: string;
   buy_code: string;
   buy_url: string;
   sell_exchange: string;
+  sell_exchange_name: string;
   sell_code: string;
   sell_url: string;
   buy_withdraw_status: string;
@@ -77,6 +79,8 @@ export interface ArbitrageOpportunity {
   strict_chain_match: boolean;
   buy_price: number;
   sell_price: number;
+  buy_price_trend: 'up' | 'down' | 'flat';
+  sell_price_trend: 'up' | 'down' | 'flat';
   buy_age_sec: number;
   sell_age_sec: number;
   gross_pct: number;
@@ -96,6 +100,8 @@ export interface ArbitrageOpportunity {
   outlier_label: string | null;
   transit_risk: 'low' | 'medium' | 'high';
   anti_spoof_score: 'L1' | 'L2+' | 'L3+' | 'L4';
+  first_seen_at: number;
+  lifetime_sec: number;
   detected_at: number;
 }
 

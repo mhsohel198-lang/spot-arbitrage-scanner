@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -9,6 +9,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  Clock,
   ExternalLink,
   Layers,
   Pause,
@@ -59,13 +60,31 @@ const ANTI_SPOOF_OPTIONS: { value: AntiSpoofLevel; label: string }[] = [
   { value: 'L4', label: 'L4' },
 ];
 
-type SortKey = 'net_pct' | 'gross_pct' | 'net_profit_usd' | 'pair' | 'buy_price' | 'cap_50_value' | 'cap_100_value';
+type SortKey =
+  | 'net_pct'
+  | 'gross_pct'
+  | 'net_profit_usd'
+  | 'pair'
+  | 'buy_price'
+  | 'cap_50_value'
+  | 'cap_100_value'
+  | 'lifetime_sec';
 
 function formatPrice(p: number): string {
   if (p >= 1000) return p.toFixed(2);
   if (p >= 1) return p.toFixed(4);
   if (p >= 0.01) return p.toFixed(5);
   return p.toFixed(7);
+}
+
+function formatLifetime(totalSec: number): string {
+  const sec = Math.max(0, Math.floor(totalSec));
+  if (sec < 60) return `${sec}s`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  return `${m}m ${String(s).padStart(2, '0')}s`;
 }
 
 function walletBadgeClass(status: string): string {
@@ -92,8 +111,22 @@ export const SpotScannerView: React.FC<Props> = ({
   const [pairSearch, setPairSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('net_pct');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [nowSec, setNowSec] = useState<number>(() => Date.now() / 1000);
+
+  // Tick every second so Lifetime counters run smoothly live until opportunities vanish
+  useEffect(() => {
+    const id = setInterval(() => setNowSec(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   const allIds = useMemo(() => exchanges.map((e) => e.id), [exchanges]);
+  const exchangeNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const ex of exchanges) {
+      map[ex.id] = ex.name;
+    }
+    return map;
+  }, [exchanges]);
 
   const patch = (partial: Partial<ScannerConfig>) => {
     onUpdateConfig({ ...config, ...partial });
@@ -147,6 +180,13 @@ export const SpotScannerView: React.FC<Props> = ({
     }
   };
 
+  const getLiveLifetime = (opp: ArbitrageOpportunity): number => {
+    if (opp.first_seen_at !== undefined) {
+      return Math.max(opp.lifetime_sec ?? 0, Math.floor(nowSec - opp.first_seen_at));
+    }
+    return opp.lifetime_sec ?? 0;
+  };
+
   const filteredOpps = useMemo(() => {
     const q = pairSearch.trim().toUpperCase();
     const list = q
@@ -155,6 +195,8 @@ export const SpotScannerView: React.FC<Props> = ({
             o.pair.toUpperCase().includes(q) ||
             o.buy_exchange.toUpperCase().includes(q) ||
             o.sell_exchange.toUpperCase().includes(q) ||
+            (o.buy_exchange_name || '').toUpperCase().includes(q) ||
+            (o.sell_exchange_name || '').toUpperCase().includes(q) ||
             o.buy_code.toUpperCase().includes(q) ||
             o.sell_code.toUpperCase().includes(q)
         )
@@ -167,6 +209,7 @@ export const SpotScannerView: React.FC<Props> = ({
       if (aPin !== bPin) return aPin - bPin;
       const mul = sortDir === 'desc' ? -1 : 1;
       if (sortKey === 'pair') return a.pair.localeCompare(b.pair) * mul;
+      if (sortKey === 'lifetime_sec') return (getLiveLifetime(a) - getLiveLifetime(b)) * mul;
       return ((a[sortKey] as number) - (b[sortKey] as number)) * mul;
     });
     return list;
@@ -553,19 +596,28 @@ export const SpotScannerView: React.FC<Props> = ({
                 <th className="px-3 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('cap_100_value')}>
                   <span className="inline-flex items-center gap-1">$50 / $100 Cap <ArrowUpDown className="h-3 w-3" /></span>
                 </th>
+                <th className="px-3 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('lifetime_sec')}>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3 text-emerald-400" />
+                    Lifetime <ArrowUpDown className="h-3 w-3" />
+                  </span>
+                </th>
                 <th className="px-3 py-3 text-right">ACTIONS</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70 text-sm">
               {filteredOpps.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-sm text-slate-400">
+                  <td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-400">
                     Waiting for live public exchange feeds or no opportunities match your current filter thresholds...
                   </td>
                 </tr>
               ) : (
                 filteredOpps.map((opp, idx) => {
                   const isPinned = config.pinned_ids.includes(opp.id);
+                  const buyName = opp.buy_exchange_name || exchangeNameMap[opp.buy_exchange] || opp.buy_exchange;
+                  const sellName = opp.sell_exchange_name || exchangeNameMap[opp.sell_exchange] || opp.sell_exchange;
+                  const liveLifetime = getLiveLifetime(opp);
                   return (
                     <tr
                       key={opp.id}
@@ -595,7 +647,7 @@ export const SpotScannerView: React.FC<Props> = ({
                         </div>
                       </td>
 
-                      {/* BUY -> SELL */}
+                      {/* BUY -> SELL (Full exchange name with compact small font) */}
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">
                           <div>
@@ -603,12 +655,12 @@ export const SpotScannerView: React.FC<Props> = ({
                               href={opp.buy_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-400 hover:bg-emerald-500/20"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 font-mono text-[11px] leading-tight font-semibold text-emerald-400 hover:bg-emerald-500/20"
                             >
-                              BUY {opp.buy_code}
-                              <ExternalLink className="h-3 w-3" />
+                              BUY {buyName}
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                             </a>
-                            <div className="mt-1 font-mono text-[11px] text-slate-400">
+                            <div className="mt-1 font-mono text-[10px] text-slate-400">
                               W:<span className={walletBadgeClass(opp.buy_withdraw_status)}>{opp.buy_withdraw_status}</span>
                               {' · '}
                               D:<span className={walletBadgeClass(opp.buy_deposit_status)}>{opp.buy_deposit_status}</span>
@@ -622,12 +674,12 @@ export const SpotScannerView: React.FC<Props> = ({
                               href={opp.sell_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-1 font-mono text-[11px] leading-tight font-semibold text-rose-400 hover:bg-rose-500/20"
                             >
-                              SELL {opp.sell_code}
-                              <ExternalLink className="h-3 w-3" />
+                              SELL {sellName}
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                             </a>
-                            <div className="mt-1 font-mono text-[11px] text-slate-400">
+                            <div className="mt-1 font-mono text-[10px] text-slate-400">
                               W:<span className={walletBadgeClass(opp.sell_withdraw_status)}>{opp.sell_withdraw_status}</span>
                               {' · '}
                               D:<span className={walletBadgeClass(opp.sell_deposit_status)}>{opp.sell_deposit_status}</span>
@@ -636,19 +688,51 @@ export const SpotScannerView: React.FC<Props> = ({
                         </div>
                       </td>
 
-                      {/* Price (B / S) */}
+                      {/* Price (B / S) with live Up/Down direction sign */}
                       <td className="px-3 py-3 text-right font-mono">
-                        <div className="text-xs">
-                          <span className="mr-1.5 text-emerald-400">B</span>
-                          <span className="font-semibold text-white">{formatPrice(opp.buy_price)}</span>
-                          <span className={`ml-1.5 text-[11px] ${opp.buy_age_sec > 15 ? 'text-amber-400' : 'text-slate-400'}`}>
+                        <div className="inline-flex items-center justify-end gap-1 text-xs">
+                          <span className="text-emerald-400">B</span>
+                          <span
+                            className={`font-semibold ${
+                              opp.buy_price_trend === 'up'
+                                ? 'text-emerald-300'
+                                : opp.buy_price_trend === 'down'
+                                ? 'text-rose-300'
+                                : 'text-white'
+                            }`}
+                          >
+                            {formatPrice(opp.buy_price)}
+                          </span>
+                          {opp.buy_price_trend === 'up' && (
+                            <span title="Buy price increased" className="text-[10px] font-bold text-emerald-400">▲</span>
+                          )}
+                          {opp.buy_price_trend === 'down' && (
+                            <span title="Buy price decreased" className="text-[10px] font-bold text-rose-400">▼</span>
+                          )}
+                          <span className={`ml-0.5 text-[11px] ${opp.buy_age_sec > 15 ? 'text-amber-400' : 'text-slate-400'}`}>
                             {opp.buy_age_sec}s
                           </span>
                         </div>
-                        <div className="mt-0.5 text-xs">
-                          <span className="mr-1.5 text-rose-400">S</span>
-                          <span className="text-slate-200">{formatPrice(opp.sell_price)}</span>
-                          <span className={`ml-1.5 text-[11px] ${opp.sell_age_sec > 15 ? 'text-amber-400' : 'text-slate-400'}`}>
+                        <div className="mt-0.5 flex items-center justify-end gap-1 text-xs">
+                          <span className="text-rose-400">S</span>
+                          <span
+                            className={`font-semibold ${
+                              opp.sell_price_trend === 'up'
+                                ? 'text-emerald-300'
+                                : opp.sell_price_trend === 'down'
+                                ? 'text-rose-300'
+                                : 'text-slate-200'
+                            }`}
+                          >
+                            {formatPrice(opp.sell_price)}
+                          </span>
+                          {opp.sell_price_trend === 'up' && (
+                            <span title="Sell price increased" className="text-[10px] font-bold text-emerald-400">▲</span>
+                          )}
+                          {opp.sell_price_trend === 'down' && (
+                            <span title="Sell price decreased" className="text-[10px] font-bold text-rose-400">▼</span>
+                          )}
+                          <span className={`ml-0.5 text-[11px] ${opp.sell_age_sec > 15 ? 'text-amber-400' : 'text-slate-400'}`}>
                             {opp.sell_age_sec}s
                           </span>
                         </div>
@@ -698,6 +782,14 @@ export const SpotScannerView: React.FC<Props> = ({
                           <span className="mr-1.5 text-slate-500">$100</span>
                           <span className="font-semibold text-cyan-400">${opp.cap_100_value.toFixed(2)}</span>
                         </div>
+                      </td>
+
+                      {/* Live Lifetime */}
+                      <td className="px-3 py-3 text-right font-mono text-xs whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0b101b] px-2 py-1 text-slate-200">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          {formatLifetime(liveLifetime)}
+                        </span>
                       </td>
 
                       {/* ACTIONS */}

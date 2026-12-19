@@ -55,6 +55,11 @@ export class ArbitrageEngine {
   private connectors: TickerSource;
   private walletPoller: WalletLookup;
   private prevNetPct = new Map<string, number>();
+  private prevBuyPrice = new Map<string, number>();
+  private prevSellPrice = new Map<string, number>();
+  private lastBuyTrend = new Map<string, 'up' | 'down' | 'flat'>();
+  private lastSellTrend = new Map<string, 'up' | 'down' | 'flat'>();
+  private firstSeenAt = new Map<string, number>();
   private persistenceTicks = new Map<string, number>();
   public lastCollisionCount = 0;
   public lastScanTs: number = Date.now() / 1000;
@@ -98,6 +103,7 @@ export class ArbitrageEngine {
     const opportunities: ArbitrageOpportunity[] = [];
     let collisionCount = 0;
     const seenIds = new Set<string>();
+    const activeIds = new Set<string>();
 
     for (const [sym, tickerList] of bySymbol.entries()) {
       if (tickerList.length < 2) continue;
@@ -215,6 +221,43 @@ export class ArbitrageEngine {
             if (ANTI_SPOOF_ORDER[spoofScore] < ANTI_SPOOF_ORDER[config.anti_spoof]) continue;
           }
 
+          activeIds.add(oppId);
+
+          // Lifetime tracking (starts at first appearance and runs live until vanished)
+          let firstSeen = this.firstSeenAt.get(oppId);
+          if (firstSeen === undefined) {
+            firstSeen = nowSec;
+            this.firstSeenAt.set(oppId, firstSeen);
+          }
+          const lifetimeSec = Math.max(0, Math.floor(nowSec - firstSeen));
+
+          // Live Buy & Sell price direction tracking
+          const prevBuy = this.prevBuyPrice.get(oppId);
+          let buyPriceTrend: 'up' | 'down' | 'flat' = this.lastBuyTrend.get(oppId) ?? 'flat';
+          if (prevBuy !== undefined) {
+            if (b.ask > prevBuy) {
+              buyPriceTrend = 'up';
+              this.lastBuyTrend.set(oppId, 'up');
+            } else if (b.ask < prevBuy) {
+              buyPriceTrend = 'down';
+              this.lastBuyTrend.set(oppId, 'down');
+            }
+          }
+          this.prevBuyPrice.set(oppId, b.ask);
+
+          const prevSell = this.prevSellPrice.get(oppId);
+          let sellPriceTrend: 'up' | 'down' | 'flat' = this.lastSellTrend.get(oppId) ?? 'flat';
+          if (prevSell !== undefined) {
+            if (s.bid > prevSell) {
+              sellPriceTrend = 'up';
+              this.lastSellTrend.set(oppId, 'up');
+            } else if (s.bid < prevSell) {
+              sellPriceTrend = 'down';
+              this.lastSellTrend.set(oppId, 'down');
+            }
+          }
+          this.prevSellPrice.set(oppId, s.bid);
+
           // Trend vs previous scan
           const prev = this.prevNetPct.get(oppId);
           let trend: 'up' | 'down' | 'flat';
@@ -245,9 +288,11 @@ export class ArbitrageEngine {
             base: b.base,
             quote: b.quote,
             buy_exchange: b.exchange,
+            buy_exchange_name: bMeta.name,
             buy_code: bMeta.code,
             buy_url: formatTradeUrl(bMeta, b.base, b.quote),
             sell_exchange: s.exchange,
+            sell_exchange_name: sMeta.name,
             sell_code: sMeta.code,
             sell_url: formatTradeUrl(sMeta, s.base, s.quote),
             buy_withdraw_status: bwSt,
@@ -259,6 +304,8 @@ export class ArbitrageEngine {
             strict_chain_match: strictOk,
             buy_price: b.ask,
             sell_price: s.bid,
+            buy_price_trend: buyPriceTrend,
+            sell_price_trend: sellPriceTrend,
             buy_age_sec: buyAge,
             sell_age_sec: sellAge,
             gross_pct: roundTo(grossPct, 3),
@@ -278,16 +325,28 @@ export class ArbitrageEngine {
             outlier_label: outlierLabel,
             transit_risk: transitRisk,
             anti_spoof_score: spoofScore,
+            first_seen_at: firstSeen,
+            lifetime_sec: lifetimeSec,
             detected_at: nowSec,
           });
         }
       }
     }
 
-    // Clean up vanished persistence entries
+    // Clean up vanished persistence, lifetime, and price-trend entries
     for (const oldId of Array.from(this.persistenceTicks.keys())) {
       if (!seenIds.has(oldId)) {
         this.persistenceTicks.delete(oldId);
+      }
+    }
+    for (const oldId of Array.from(this.firstSeenAt.keys())) {
+      if (!activeIds.has(oldId)) {
+        this.firstSeenAt.delete(oldId);
+        this.prevBuyPrice.delete(oldId);
+        this.prevSellPrice.delete(oldId);
+        this.lastBuyTrend.delete(oldId);
+        this.lastSellTrend.delete(oldId);
+        this.prevNetPct.delete(oldId);
       }
     }
 
