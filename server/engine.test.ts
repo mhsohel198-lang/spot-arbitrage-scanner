@@ -302,6 +302,7 @@ test('AnalyticsStore deduplicates within 5m window and builds 24h summary', () =
     sell_withdraw_status: 'Open',
     sell_deposit_status: 'Open',
     shared_chains: ['SOL'],
+    chain_paths: [],
     best_chain: 'SOL',
     strict_chain_match: true,
     buy_price: 100,

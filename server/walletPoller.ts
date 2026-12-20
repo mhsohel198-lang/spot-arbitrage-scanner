@@ -9,35 +9,53 @@ const CHAIN_ALIASES: Record<string, string> = {
   ETH: 'ERC20',
   ETHEREUM: 'ERC20',
   ERC20: 'ERC20',
-  'ERC-20': 'ERC20',
+  ETHERC20: 'ERC20',
+  ETHEREUMERC20: 'ERC20',
   TRX: 'TRC20',
   TRON: 'TRC20',
   TRC20: 'TRC20',
-  'TRC-20': 'TRC20',
+  TRXTRC20: 'TRC20',
+  TRONTRC20: 'TRC20',
   BSC: 'BEP20',
   BNB: 'BEP20',
   BEP20: 'BEP20',
-  'BEP-20': 'BEP20',
-  'BSC(BEP20)': 'BEP20',
+  BSCBEP20: 'BEP20',
+  BNBSMARTCHAIN: 'BEP20',
+  BNBSMARTCHAINBEP20: 'BEP20',
+  ETHBSC: 'BEP20',
   SOL: 'SOL',
   SOLANA: 'SOL',
   SPL: 'SOL',
+  SOLSPL: 'SOL',
   MATIC: 'POLYGON',
   POLYGON: 'POLYGON',
+  POLYGONPOS: 'POLYGON',
+  MATICPOS: 'POLYGON',
+  ETHMATIC: 'POLYGON',
   POL: 'POLYGON',
   ARB: 'ARBITRUM',
+  ARB1: 'ARBITRUM',
+  ARBONE: 'ARBITRUM',
   ARBITRUM: 'ARBITRUM',
   ARBITRUMONE: 'ARBITRUM',
   ARBEVM: 'ARBITRUM',
+  ETHARB: 'ARBITRUM',
   OP: 'OPTIMISM',
   OPTIMISM: 'OPTIMISM',
   OPT: 'OPTIMISM',
+  OPETH: 'OPTIMISM',
+  ETHOP: 'OPTIMISM',
   BASE: 'BASE',
   BASEEVM: 'BASE',
+  BASEETH: 'BASE',
+  ETHBASE: 'BASE',
   AVAX: 'AVAXC',
   AVAXC: 'AVAXC',
-  'AVAX-C': 'AVAXC',
+  AVAXCCHAIN: 'AVAXC',
+  CCHAIN: 'AVAXC',
   AVALANCHE: 'AVAXC',
+  AVALANCHEC: 'AVAXC',
+  AVALANCHECCHAIN: 'AVAXC',
   BTC: 'BTC',
   BITCOIN: 'BTC',
   TON: 'TON',
@@ -48,6 +66,7 @@ const CHAIN_ALIASES: Record<string, string> = {
   NEAR: 'NEAR',
   FTM: 'FANTOM',
   FANTOM: 'FANTOM',
+  SONIC: 'SONIC',
   XRP: 'XRP',
   RIPPLE: 'XRP',
   LTC: 'LTC',
@@ -60,16 +79,66 @@ const CHAIN_ALIASES: Record<string, string> = {
   ATOM: 'COSMOS',
   COSMOS: 'COSMOS',
   KCC: 'KCC',
+  ZKSYNC: 'ZKSYNC',
+  ZKSYNCERA: 'ZKSYNC',
+  ZKSYNC2: 'ZKSYNC',
+  LINEA: 'LINEA',
+  SCROLL: 'SCROLL',
+  MANTLE: 'MANTLE',
+  MNT: 'MANTLE',
+  BLAST: 'BLAST',
+  STARKNET: 'STARKNET',
+  STRK: 'STARKNET',
+  OPBNB: 'OPBNB',
+  CRONOS: 'CRONOS',
+  CRO: 'CRONOS',
+  ALGO: 'ALGORAND',
+  ALGORAND: 'ALGORAND',
+  HBAR: 'HEDERA',
+  HEDERA: 'HEDERA',
+  XLM: 'STELLAR',
+  STELLAR: 'STELLAR',
+  SEI: 'SEI',
+  INJ: 'INJECTIVE',
+  INJECTIVE: 'INJECTIVE',
+  CELO: 'CELO',
+  RON: 'RONIN',
+  RONIN: 'RONIN',
+  CORE: 'CORE',
+  KAVA: 'KAVA',
+  METIS: 'METIS',
+  MODE: 'MODE',
+  BERA: 'BERACHAIN',
+  BERACHAIN: 'BERACHAIN',
+  DEGEN: 'DEGEN',
+  KAS: 'KASPA',
+  KASPA: 'KASPA',
+  ICP: 'ICP',
+  FIL: 'FILECOIN',
+  FILECOIN: 'FILECOIN',
+  VET: 'VECHAIN',
+  VECHAIN: 'VECHAIN',
+  EOS: 'EOS',
+  XTZ: 'TEZOS',
+  TEZOS: 'TEZOS',
+  FLOW: 'FLOW',
+  CHZ: 'CHILIZ',
+  CHILIZ: 'CHILIZ',
+  TIA: 'CELESTIA',
+  CELESTIA: 'CELESTIA',
+  OSMO: 'OSMOSIS',
+  OSMOSIS: 'OSMOSIS',
 };
 
 export function normalizeChain(raw: string | null | undefined): string {
   if (!raw) return 'NATIVE';
   const cleaned = raw
     .toUpperCase()
-    .replaceAll(' ', '')
-    .replaceAll('_', '')
+    .replaceAll('MAINNET', '')
     .replaceAll('NETWORK', '')
+    .replace(/[^A-Z0-9]/g, '')
     .trim();
+  if (!cleaned) return 'NATIVE';
   return CHAIN_ALIASES[cleaned] ?? cleaned;
 }
 
@@ -338,18 +407,38 @@ export class PublicWalletPoller {
         const rawCurr = String(item?.currency ?? '').toUpperCase();
         const coin = rawCurr.split('_')[0];
         if (!coin) continue;
-        const d = !Boolean(item?.deposit_disabled);
-        const w = !Boolean(item?.withdraw_disabled);
-        const norm = normalizeChain(item?.chain || coin);
         const cw = out[coin] ?? makeStatus(coin, false, false, {});
-        cw.networks[norm] = {
-          network: norm,
-          deposit_enabled: d,
-          withdraw_enabled: w,
-          withdraw_fee: null,
-        };
-        cw.deposit_enabled = Boolean(cw.deposit_enabled) || d;
-        cw.withdraw_enabled = Boolean(cw.withdraw_enabled) || w;
+        const chainsList = Array.isArray(item?.chains) && item.chains.length > 0 ? item.chains : null;
+        if (chainsList) {
+          for (const ch of chainsList) {
+            const norm = normalizeChain(ch?.name || item?.chain || coin);
+            const d = !Boolean(ch?.deposit_disabled) && !Boolean(item?.deposit_disabled);
+            const w = !Boolean(ch?.withdraw_disabled) && !Boolean(item?.withdraw_disabled);
+            const existing = cw.networks[norm];
+            cw.networks[norm] = {
+              network: norm,
+              deposit_enabled: Boolean(existing?.deposit_enabled) || d,
+              withdraw_enabled: Boolean(existing?.withdraw_enabled) || w,
+              withdraw_fee: existing?.withdraw_fee ?? null,
+              contract_address: ch?.addr || existing?.contract_address || null,
+            };
+            cw.deposit_enabled = Boolean(cw.deposit_enabled) || d;
+            cw.withdraw_enabled = Boolean(cw.withdraw_enabled) || w;
+          }
+        } else {
+          const d = !Boolean(item?.deposit_disabled);
+          const w = !Boolean(item?.withdraw_disabled);
+          const norm = normalizeChain(item?.chain || coin);
+          const existing = cw.networks[norm];
+          cw.networks[norm] = {
+            network: norm,
+            deposit_enabled: Boolean(existing?.deposit_enabled) || d,
+            withdraw_enabled: Boolean(existing?.withdraw_enabled) || w,
+            withdraw_fee: existing?.withdraw_fee ?? null,
+          };
+          cw.deposit_enabled = Boolean(cw.deposit_enabled) || d;
+          cw.withdraw_enabled = Boolean(cw.withdraw_enabled) || w;
+        }
         out[coin] = cw;
       }
     } else if (exId === 'htx') {
@@ -482,13 +571,46 @@ export class PublicWalletPoller {
     } else if (exId === 'poloniex' && Array.isArray(data)) {
       for (const entry of data) {
         if (!entry || typeof entry !== 'object') continue;
-        for (const [coinKey, info] of Object.entries<any>(entry)) {
-          const coin = coinKey.toUpperCase();
-          out[coin] = makeStatus(
-            coin,
-            String(info?.walletDepositState ?? '').toUpperCase() === 'ENABLED',
-            String(info?.walletWithdrawalState ?? '').toUpperCase() === 'ENABLED',
-          );
+        // Poloniex v2/currencies format: { coin, networkList: [{ name, blockchain, depositEnable, withdrawalEnable, withdrawFee, contractAddress }] }
+        if (typeof entry.coin === 'string') {
+          const coin = entry.coin.toUpperCase();
+          const nets: Record<string, NetworkStatus> = {};
+          let anyD = false;
+          let anyW = false;
+          for (const ch of entry.networkList ?? []) {
+            const norm = normalizeChain(ch?.blockchain || ch?.name || coin);
+            const d = toBool(ch?.depositEnable);
+            const w = toBool(ch?.withdrawalEnable);
+            if (d === true) anyD = true;
+            if (w === true) anyW = true;
+            nets[norm] = {
+              network: norm,
+              deposit_enabled: d,
+              withdraw_enabled: w,
+              withdraw_fee: toFloat(ch?.withdrawFee),
+              contract_address: ch?.contractAddress || null,
+            };
+          }
+          const hasNets = Object.keys(nets).length > 0;
+          out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        } else {
+          // Legacy v1 fallback
+          for (const [coinKey, info] of Object.entries<any>(entry)) {
+            const coin = coinKey.toUpperCase();
+            const d = String(info?.walletDepositState ?? '').toUpperCase() === 'ENABLED';
+            const w = String(info?.walletWithdrawalState ?? '').toUpperCase() === 'ENABLED';
+            const nets: Record<string, NetworkStatus> = {};
+            if (info?.blockchain) {
+              const norm = normalizeChain(String(info.blockchain));
+              nets[norm] = {
+                network: norm,
+                deposit_enabled: d,
+                withdraw_enabled: w,
+                withdraw_fee: toFloat(info?.withdrawalFee),
+              };
+            }
+            out[coin] = makeStatus(coin, d, w, nets);
+          }
         }
       }
     } else if (exId === 'bitmart') {

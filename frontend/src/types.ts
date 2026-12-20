@@ -33,6 +33,15 @@ export interface ExchangeMetaInfo {
   notes: string;
 }
 
+export interface ChainPathInfo {
+  network: string;
+  withdraw_fee_coins: number | null;
+  withdraw_fee_usd: number | null;
+  contract_verified: boolean;
+  speed: 'fast' | 'medium' | 'slow';
+  is_best: boolean;
+}
+
 export interface ArbitrageOpportunity {
   id: string;
   pair: string;
@@ -51,6 +60,7 @@ export interface ArbitrageOpportunity {
   sell_withdraw_status: string;
   sell_deposit_status: string;
   shared_chains: string[];
+  chain_paths?: ChainPathInfo[];
   best_chain: string | null;
   strict_chain_match: boolean;
   buy_price: number;

@@ -5,6 +5,7 @@
  */
 import {
   ArbitrageOpportunity,
+  ChainPathInfo,
   CoinWalletStatus,
   ScannerConfig,
   ScanStats,
@@ -151,8 +152,8 @@ export class ArbitrageEngine {
           const [bwSt, bdSt] = ArbitrageEngine.walletLabels(bWallet);
           const [swSt, sdSt] = ArbitrageEngine.walletLabels(sWallet);
 
-          const { sharedChains, bestChain, strictOk, contractCollision, transferFeeCoins } =
-            ArbitrageEngine.matchChains(bWallet, sWallet);
+          const { sharedChains, chainPaths, bestChain, strictOk, contractCollision, transferFeeCoins } =
+            ArbitrageEngine.matchChains(bWallet, sWallet, b.ask);
 
           const isCollision = contractCollision || (isOutlier && grossPct > 25.0);
           if (isCollision) collisionCount += 1;
@@ -300,6 +301,7 @@ export class ArbitrageEngine {
             sell_withdraw_status: swSt,
             sell_deposit_status: sdSt,
             shared_chains: sharedChains,
+            chain_paths: chainPaths,
             best_chain: bestChain,
             strict_chain_match: strictOk,
             buy_price: b.ask,
@@ -389,8 +391,10 @@ export class ArbitrageEngine {
   public static matchChains(
     buyW: CoinWalletStatus | null,
     sellW: CoinWalletStatus | null,
+    buyPrice = 0,
   ): {
     sharedChains: string[];
+    chainPaths: ChainPathInfo[];
     bestChain: string | null;
     strictOk: boolean;
     contractCollision: boolean;
@@ -404,6 +408,7 @@ export class ArbitrageEngine {
     ) {
       return {
         sharedChains: [],
+        chainPaths: [],
         bestChain: null,
         strictOk: false,
         contractCollision: false,
@@ -411,37 +416,71 @@ export class ArbitrageEngine {
       };
     }
 
-    const sharedChains: string[] = [];
-    let bestChain: string | null = null;
-    let bestFee: number | null = null;
+    const rawPaths: ChainPathInfo[] = [];
     let contractCollision = false;
 
     for (const [netName, bNet] of Object.entries(buyW.networks)) {
       const sNet = sellW.networks[netName];
       if (!sNet) continue;
 
+      let contractVerified = false;
       if (bNet.contract_address && sNet.contract_address) {
         if (bNet.contract_address.toLowerCase() !== sNet.contract_address.toLowerCase()) {
           contractCollision = true;
           continue;
         }
+        contractVerified = true;
       }
 
       if (bNet.withdraw_enabled === true && sNet.deposit_enabled === true) {
-        sharedChains.push(netName);
-        if (
-          bestChain === null ||
-          (bNet.withdraw_fee !== null &&
-            (bestFee === null || bNet.withdraw_fee < bestFee))
-        ) {
-          bestChain = netName;
-          bestFee = bNet.withdraw_fee;
-        }
+        const feeCoins = bNet.withdraw_fee ?? null;
+        const feeUsd = feeCoins !== null && buyPrice > 0 ? roundTo(feeCoins * buyPrice, 2) : null;
+        const speed: 'fast' | 'medium' | 'slow' = FAST_CHAINS.has(netName)
+          ? 'fast'
+          : netName === 'BTC' || netName === 'ERC20'
+            ? 'slow'
+            : 'medium';
+
+        rawPaths.push({
+          network: netName,
+          withdraw_fee_coins: feeCoins,
+          withdraw_fee_usd: feeUsd,
+          contract_verified: contractVerified,
+          speed,
+          is_best: false,
+        });
       }
     }
 
+    // Sort verified paths: lowest known USD fee first, then fast chains before ERC20/BTC
+    const speedRank = { fast: 0, medium: 1, slow: 2 };
+    rawPaths.sort((a, b) => {
+      if (a.withdraw_fee_usd !== null && b.withdraw_fee_usd !== null) {
+        if (a.withdraw_fee_usd !== b.withdraw_fee_usd) {
+          return a.withdraw_fee_usd - b.withdraw_fee_usd;
+        }
+      } else if (a.withdraw_fee_usd !== null) {
+        return -1;
+      } else if (b.withdraw_fee_usd !== null) {
+        return 1;
+      }
+      if (speedRank[a.speed] !== speedRank[b.speed]) {
+        return speedRank[a.speed] - speedRank[b.speed];
+      }
+      return a.network.localeCompare(b.network);
+    });
+
+    if (rawPaths.length > 0) {
+      rawPaths[0].is_best = true;
+    }
+
+    const sharedChains = rawPaths.map((p) => p.network);
+    const bestChain = rawPaths[0]?.network ?? null;
+    const bestFee = rawPaths[0]?.withdraw_fee_coins ?? null;
+
     return {
       sharedChains,
+      chainPaths: rawPaths,
       bestChain,
       strictOk: sharedChains.length > 0,
       contractCollision,

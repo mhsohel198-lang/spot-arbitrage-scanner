@@ -219,7 +219,7 @@ export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
     taker_fee: 0.0015,
     trade_url_template: 'https://poloniex.com/trade/{base}_{quote}',
     wallet_api_type: 'direct_public',
-    wallet_endpoint: 'https://api.poloniex.com/currencies',
+    wallet_endpoint: 'https://api.poloniex.com/v2/currencies',
   },
   xt: {
     id: 'xt',

@@ -639,11 +639,63 @@ export const SpotScannerView: React.FC<Props> = ({
                               {opp.outlier_label}
                             </span>
                           )}
-                          {opp.best_chain && (
-                            <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                              {opp.best_chain}
-                            </span>
-                          )}
+                          {(() => {
+                            const paths =
+                              opp.chain_paths && opp.chain_paths.length > 0
+                                ? opp.chain_paths
+                                : (opp.shared_chains || []).map((net, i) => ({
+                                    network: net,
+                                    withdraw_fee_coins: null,
+                                    withdraw_fee_usd: null,
+                                    contract_verified: false,
+                                    speed: 'medium' as const,
+                                    is_best: net === opp.best_chain || i === 0,
+                                  }));
+
+                            if (paths.length === 0) return null;
+
+                            const visible = paths.slice(0, 4);
+                            const extra = paths.slice(4);
+                            return (
+                              <>
+                                {visible.map((p) => {
+                                  const feeTxt =
+                                    p.withdraw_fee_usd !== null
+                                      ? ` · Fee ~$${p.withdraw_fee_usd.toFixed(2)}`
+                                      : '';
+                                  const contractTxt = p.contract_verified ? ' · Contract Verified' : '';
+                                  const title = `${p.network} (${p.speed} path${feeTxt}${contractTxt})`;
+                                  return (
+                                    <span
+                                      key={p.network}
+                                      title={title}
+                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                        p.is_best
+                                          ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40 font-semibold'
+                                          : 'bg-sky-500/10 text-sky-300 ring-1 ring-sky-500/25'
+                                      }`}
+                                    >
+                                      {p.contract_verified && <span className="text-emerald-400">✓</span>}
+                                      {p.network}
+                                      {p.withdraw_fee_usd !== null && (
+                                        <span className="text-[9px] opacity-80">
+                                          {' '}${p.withdraw_fee_usd.toFixed(2)}
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                                {extra.length > 0 && (
+                                  <span
+                                    title={`More verified paths: ${extra.map((e) => e.network).join(', ')}`}
+                                    className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                                  >
+                                    +{extra.length}
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       </td>
 
