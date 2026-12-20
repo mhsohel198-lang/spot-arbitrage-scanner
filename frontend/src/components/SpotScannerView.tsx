@@ -64,6 +64,7 @@ type SortKey =
   | 'net_pct'
   | 'gross_pct'
   | 'net_profit_usd'
+  | 'max_executable_profit_usd'
   | 'pair'
   | 'buy_price'
   | 'cap_50_value'
@@ -210,7 +211,7 @@ export const SpotScannerView: React.FC<Props> = ({
       const mul = sortDir === 'desc' ? -1 : 1;
       if (sortKey === 'pair') return a.pair.localeCompare(b.pair) * mul;
       if (sortKey === 'lifetime_sec') return (getLiveLifetime(a) - getLiveLifetime(b)) * mul;
-      return ((a[sortKey] as number) - (b[sortKey] as number)) * mul;
+      return (((a[sortKey] as number | undefined) ?? 0) - ((b[sortKey] as number | undefined) ?? 0)) * mul;
     });
     return list;
   }, [opportunities, pairSearch, sortKey, sortDir, config.pinned_ids]);
@@ -593,6 +594,11 @@ export const SpotScannerView: React.FC<Props> = ({
                 <th className="px-3 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('net_profit_usd')}>
                   <span className="inline-flex items-center gap-1">Net Profit <ArrowUpDown className="h-3 w-3" /></span>
                 </th>
+                <th className="px-3 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('max_executable_profit_usd')}>
+                  <span className="inline-flex items-center gap-1">
+                    Exec Profit {sortKey === 'max_executable_profit_usd' ? (sortDir === 'desc' ? <ArrowDown className="h-3 w-3 text-emerald-400" /> : <ArrowUp className="h-3 w-3 text-emerald-400" />) : <ArrowUpDown className="h-3 w-3" />}
+                  </span>
+                </th>
                 <th className="px-3 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('cap_100_value')}>
                   <span className="inline-flex items-center gap-1">$50 / $100 Cap <ArrowUpDown className="h-3 w-3" /></span>
                 </th>
@@ -608,7 +614,7 @@ export const SpotScannerView: React.FC<Props> = ({
             <tbody className="divide-y divide-slate-800/70 text-sm">
               {filteredOpps.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-400">
+                  <td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-400">
                     Waiting for live public exchange feeds or no opportunities match your current filter thresholds...
                   </td>
                 </tr>
@@ -802,8 +808,8 @@ export const SpotScannerView: React.FC<Props> = ({
                         </div>
                       </td>
 
-                      {/* Net Profit + Exec Liquidity (L1/L2/L3) */}
-                      <td className="px-3 py-3 text-right font-mono">
+                      {/* Net Profit (configured capital) */}
+                      <td className="px-3 py-3 text-right font-mono whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <span
                             title={
@@ -827,10 +833,7 @@ export const SpotScannerView: React.FC<Props> = ({
                             +${opp.net_profit_usd.toFixed(2)}
                           </span>
                         </div>
-                        <div
-                          className="mt-0.5 text-[11px]"
-                          title={`Buy-side Liquidity: $${(opp.buy_liquidity_usd ?? 0).toLocaleString()} | Sell-side Liquidity: $${(opp.sell_liquidity_usd ?? 0).toLocaleString()} | Max Executable Profit: $${(opp.max_executable_profit_usd ?? 0).toFixed(2)}`}
-                        >
+                        <div className="mt-0.5 text-[11px]">
                           <span
                             className={
                               opp.book_depth_label === 'Thin'
@@ -843,9 +846,28 @@ export const SpotScannerView: React.FC<Props> = ({
                             {opp.book_depth_label}
                           </span>
                           <span className="text-slate-500"> · </span>
-                          <span className="text-sky-300">
-                            Exec ${(opp.executable_qty_usdt ?? opp.est_liquidity_usd).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                          </span>
+                          <span className="text-amber-300">${opp.transfer_fee_usd.toFixed(2)}</span>
+                        </div>
+                      </td>
+
+                      {/* Dedicated Executable Profit Column */}
+                      <td className="px-3 py-3 text-right font-mono whitespace-nowrap">
+                        <div
+                          title={`Real executable profit walking ${opp.depth_level || 'L1'} Buy & Sell order books after fees`}
+                          className={`text-sm font-bold ${
+                            (opp.max_executable_profit_usd ?? 0) >= 100
+                              ? 'text-emerald-400'
+                              : (opp.max_executable_profit_usd ?? 0) >= 50
+                              ? 'text-cyan-400'
+                              : (opp.max_executable_profit_usd ?? 0) > 0
+                              ? 'text-sky-300'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          +${(opp.max_executable_profit_usd ?? 0).toFixed(2)}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-sky-300">
+                          Exec ${(opp.executable_qty_usdt ?? opp.est_liquidity_usd).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </div>
                         <div className="mt-0.5 text-[10px] text-slate-400">
                           B:${(opp.buy_liquidity_usd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
@@ -860,7 +882,7 @@ export const SpotScannerView: React.FC<Props> = ({
                           title={
                             opp.target_50_feasible
                               ? `Order book can fill $50 profit target using $${(opp.target_50_capital_usd ?? opp.cap_50_value).toFixed(2)} USDT`
-                              : `Need $${(opp.target_50_capital_usd ?? opp.cap_50_value).toFixed(2)} USDT for $50 profit, but only $${(opp.executable_qty_usdt ?? 0).toFixed(0)} executable (Max +$${(opp.max_executable_profit_usd ?? 0).toFixed(2)})`
+                              : `Need $${(opp.target_50_capital_usd ?? opp.cap_50_value).toFixed(2)} USDT for $50 profit, but only $${(opp.executable_qty_usdt ?? 0).toFixed(0)} executable (Exec Profit +$${(opp.max_executable_profit_usd ?? 0).toFixed(2)})`
                           }
                           className="flex items-center justify-end gap-1"
                         >
@@ -880,7 +902,7 @@ export const SpotScannerView: React.FC<Props> = ({
                           title={
                             opp.target_100_feasible
                               ? `Order book can fill $100 profit target using $${(opp.target_100_capital_usd ?? opp.cap_100_value).toFixed(2)} USDT`
-                              : `Need $${(opp.target_100_capital_usd ?? opp.cap_100_value).toFixed(2)} USDT for $100 profit, but only $${(opp.executable_qty_usdt ?? 0).toFixed(0)} executable (Max +$${(opp.max_executable_profit_usd ?? 0).toFixed(2)})`
+                              : `Need $${(opp.target_100_capital_usd ?? opp.cap_100_value).toFixed(2)} USDT for $100 profit, but only $${(opp.executable_qty_usdt ?? 0).toFixed(0)} executable (Exec Profit +$${(opp.max_executable_profit_usd ?? 0).toFixed(2)})`
                           }
                           className="mt-0.5 flex items-center justify-end gap-1"
                         >
@@ -896,11 +918,6 @@ export const SpotScannerView: React.FC<Props> = ({
                             {opp.target_100_feasible ? '✓' : '!'}
                           </span>
                         </div>
-                        {opp.max_executable_profit_usd !== undefined && (
-                          <div className="mt-0.5 text-[10px] text-slate-400">
-                            Max +${opp.max_executable_profit_usd.toFixed(2)}
-                          </div>
-                        )}
                       </td>
 
                       {/* Live Lifetime */}
