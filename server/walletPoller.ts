@@ -480,24 +480,111 @@ export class PublicWalletPoller {
         const coin = String(item?.id ?? '').toUpperCase();
         if (!coin) continue;
         const online = String(item?.status ?? '').toLowerCase() === 'online';
-        out[coin] = makeStatus(coin, online, online);
+        const nets: Record<string, NetworkStatus> = {};
+        let anyOnline = false;
+        const supported = Array.isArray(item?.supported_networks) ? item.supported_networks : [];
+        for (const net of supported) {
+          const norm = normalizeChain(net?.id || net?.name || coin);
+          const netOnline = online && String(net?.status ?? 'online').toLowerCase() === 'online';
+          if (netOnline) anyOnline = true;
+          nets[norm] = {
+            network: norm,
+            deposit_enabled: netOnline,
+            withdraw_enabled: netOnline,
+            withdraw_fee: null,
+            contract_address: net?.contract_address || null,
+          };
+        }
+        if (Object.keys(nets).length === 0 && item?.default_network) {
+          const norm = normalizeChain(String(item.default_network));
+          nets[norm] = {
+            network: norm,
+            deposit_enabled: online,
+            withdraw_enabled: online,
+            withdraw_fee: null,
+          };
+        }
+        const finalOpen = Object.keys(nets).length > 0 ? anyOnline || online : online;
+        out[coin] = makeStatus(coin, finalOpen, finalOpen, nets);
       }
     } else if (exId === 'bitfinex' && Array.isArray(data) && Array.isArray(data[0])) {
+      // Also fetch public method->chain mapping so Bitfinex coins get network paths
+      const coinToNets: Record<string, string[]> = {};
+      try {
+        const mapResp = await fetch('https://api-pub.bitfinex.com/v2/conf/pub:map:tx:method', {
+          headers: { 'User-Agent': 'SpreadDesk-ArbitrageScanner/1.0' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (mapResp.ok) {
+          const mapData = (await mapResp.json()) as any;
+          const pairs = Array.isArray(mapData) && Array.isArray(mapData[0]) ? mapData[0] : [];
+          for (const pair of pairs) {
+            if (!Array.isArray(pair) || pair.length < 2) continue;
+            const rawMethod = String(pair[0] ?? '').toUpperCase();
+            const coins = Array.isArray(pair[1]) ? pair[1] : [];
+            if (rawMethod === 'WIRE') continue;
+            let mappedNet = normalizeChain(rawMethod);
+            if (rawMethod.includes('TETHERUSE') || rawMethod.endsWith('ERC')) mappedNet = 'ERC20';
+            else if (rawMethod.includes('TETHERUSX') || rawMethod.includes('TRON')) mappedNet = 'TRC20';
+            else if (rawMethod.includes('TETHERUSS') || rawMethod.includes('SOL')) mappedNet = 'SOL';
+            else if (rawMethod.includes('TETHERUSA') || rawMethod.includes('ARB')) mappedNet = 'ARBITRUM';
+            else if (rawMethod.includes('TETHERUSO') || rawMethod.includes('OPT')) mappedNet = 'OPTIMISM';
+            else if (rawMethod.includes('TETHERUSTON')) mappedNet = 'TON';
+            else if (rawMethod.includes('TETHERUSM') || rawMethod.includes('MATIC')) mappedNet = 'POLYGON';
+            else if (rawMethod.includes('AVAX')) mappedNet = 'AVAXC';
+            for (const c of coins) {
+              const sym = String(c).toUpperCase() === 'UST' ? 'USDT' : String(c).toUpperCase();
+              coinToNets[sym] = coinToNets[sym] ?? [];
+              if (!coinToNets[sym].includes(mappedNet)) coinToNets[sym].push(mappedNet);
+            }
+          }
+        }
+      } catch {
+        // fallback to coin-level if method map fetch fails
+      }
+
       for (const row of data[0]) {
         if (Array.isArray(row) && row.length >= 3) {
-          const coin = String(row[0]).toUpperCase();
-          out[coin] = makeStatus(coin, row[1] === 1, row[2] === 1);
+          const rawCoin = String(row[0]).toUpperCase();
+          const coin = rawCoin === 'UST' ? 'USDT' : rawCoin;
+          const d = row[1] === 1;
+          const w = row[2] === 1;
+          const nets: Record<string, NetworkStatus> = {};
+          for (const netName of coinToNets[coin] ?? []) {
+            nets[netName] = {
+              network: netName,
+              deposit_enabled: d,
+              withdraw_enabled: w,
+              withdraw_fee: null,
+            };
+          }
+          out[coin] = makeStatus(coin, d, w, nets);
         }
       }
     } else if (exId === 'bitstamp' && Array.isArray(data)) {
       for (const item of data) {
         const coin = String(item?.currency ?? '').toUpperCase();
         if (!coin) continue;
-        out[coin] = makeStatus(
-          coin,
-          String(item?.deposit ?? '').toUpperCase() === 'ENABLED',
-          String(item?.withdrawal ?? '').toUpperCase() === 'ENABLED',
-        );
+        const coinD = String(item?.deposit ?? '').toUpperCase() === 'ENABLED';
+        const coinW = String(item?.withdrawal ?? '').toUpperCase() === 'ENABLED';
+        const nets: Record<string, NetworkStatus> = {};
+        let anyD = false;
+        let anyW = false;
+        for (const ch of item?.networks ?? []) {
+          const norm = normalizeChain(ch?.network || coin);
+          const d = String(ch?.deposit ?? '').toUpperCase() === 'ENABLED';
+          const w = String(ch?.withdrawal ?? '').toUpperCase() === 'ENABLED';
+          if (d) anyD = true;
+          if (w) anyW = true;
+          nets[norm] = {
+            network: norm,
+            deposit_enabled: d,
+            withdraw_enabled: w,
+            withdraw_fee: null,
+          };
+        }
+        const hasNets = Object.keys(nets).length > 0;
+        out[coin] = makeStatus(coin, hasNets ? anyD : coinD, hasNets ? anyW : coinW, nets);
       }
     } else if (exId === 'coinex') {
       for (const item of data?.data ?? []) {
@@ -729,19 +816,45 @@ export class PublicWalletPoller {
       for (const item of data) {
         const coin = String(item?.symbol ?? '').toUpperCase();
         if (!coin) continue;
-        out[coin] = makeStatus(
-          coin,
-          String(item?.depositStatus ?? '').toUpperCase() === 'OK',
-          String(item?.withdrawalStatus ?? '').toUpperCase() === 'OK',
-        );
+        const d = String(item?.depositStatus ?? '').toUpperCase() === 'OK';
+        const w = String(item?.withdrawalStatus ?? '').toUpperCase() === 'OK';
+        const fee = toFloat(item?.withdrawalFee);
+        const nets: Record<string, NetworkStatus> = {};
+        for (const rawNet of item?.networks ?? []) {
+          const norm = normalizeChain(String(rawNet));
+          nets[norm] = {
+            network: norm,
+            deposit_enabled: d,
+            withdraw_enabled: w,
+            withdraw_fee: fee,
+          };
+        }
+        out[coin] = makeStatus(coin, d, w, nets);
       }
     } else if (exId === 'exmo' && data && typeof data === 'object') {
       for (const [coinKey, providers] of Object.entries<any>(data)) {
         if (!Array.isArray(providers)) continue;
         const coin = coinKey.toUpperCase();
-        const anyD = providers.some((p: any) => p?.type === 'deposit' && p?.enabled);
-        const anyW = providers.some((p: any) => p?.type === 'withdraw' && p?.enabled);
-        out[coin] = makeStatus(coin, anyD, anyW);
+        const nets: Record<string, NetworkStatus> = {};
+        let anyD = false;
+        let anyW = false;
+        for (const p of providers) {
+          const enabled = Boolean(p?.enabled);
+          const pType = String(p?.type ?? '').toLowerCase();
+          if (pType === 'deposit' && enabled) anyD = true;
+          if (pType === 'withdraw' && enabled) anyW = true;
+          const norm = normalizeChain(p?.name || p?.currency_name || coin);
+          const existing = nets[norm] ?? {
+            network: norm,
+            deposit_enabled: false,
+            withdraw_enabled: false,
+            withdraw_fee: null,
+          };
+          if (pType === 'deposit') existing.deposit_enabled = Boolean(existing.deposit_enabled) || enabled;
+          if (pType === 'withdraw') existing.withdraw_enabled = Boolean(existing.withdraw_enabled) || enabled;
+          nets[norm] = existing;
+        }
+        out[coin] = makeStatus(coin, anyD, anyW, nets);
       }
     }
 
