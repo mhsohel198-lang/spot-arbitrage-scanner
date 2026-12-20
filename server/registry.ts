@@ -96,10 +96,17 @@ export const PHASE2_API_EXCHANGES: Record<
     wallet_endpoint: 'Requires authenticated wallet endpoint',
     env_keys: ['ASTER_API_KEY', 'ASTER_API_SECRET'],
   },
+  // Moved from Phase 1 (public /0/public/Assets has coin-level status only; DepositMethods/WithdrawMethods require API key)
+  kraken: {
+    name: 'Kraken',
+    code: 'KRK',
+    wallet_endpoint: 'POST /0/private/DepositMethods & /0/private/WithdrawMethods (API Key)',
+    env_keys: ['KRAKEN_API_KEY', 'KRAKEN_API_SECRET'],
+  },
 };
 
 export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
-  // --- Tier A: Full Public D/W Status + CCXT / CCXT.Pro ---
+  // --- Tier A: Full Public Multi-Chain D/W Status + CCXT / CCXT.Pro ---
   kucoin: {
     id: 'kucoin',
     name: 'KuCoin',
@@ -143,17 +150,6 @@ export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
     trade_url_template: 'https://www.htx.com/trade/{base_lower}_{quote_lower}',
     wallet_api_type: 'direct_public',
     wallet_endpoint: 'https://api.huobi.pro/v2/reference/currencies',
-  },
-  kraken: {
-    id: 'kraken',
-    name: 'Kraken',
-    code: 'KRK',
-    ccxt_id: 'kraken',
-    ws_supported: true,
-    taker_fee: 0.0026,
-    trade_url_template: 'https://pro.kraken.com/app/trade/{base_lower}-{quote_lower}',
-    wallet_api_type: 'direct_public',
-    wallet_endpoint: 'https://api.kraken.com/0/public/Assets',
   },
   coinbaseexchange: {
     id: 'coinbaseexchange',
