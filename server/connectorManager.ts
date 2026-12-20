@@ -573,7 +573,7 @@ export class ExchangeConnectorManager implements TickerSource {
     try {
       const ob = await withTimeout<any>(
         ex.fetchOrderBook(symbol, limit),
-        6000,
+        12000,
         `${exId} fetchOrderBook`,
       );
       return {

@@ -269,6 +269,186 @@ export async function fetchDirectOrL3OrderBook(
       }
     }
 
+    // --- Public L3 Order Book: Bitfinex (book/t{B}{Q}/R0 raw order IDs) ---
+    if (exId === 'bitfinex') {
+      const bfxQ = Q === 'USDT' ? 'UST' : Q;
+      const sep = B.length > 3 || bfxQ.length > 3 ? ':' : '';
+      const resp = await fetch(
+        `https://api-pub.bitfinex.com/v2/book/t${B}${sep}${bfxQ}/R0?len=25`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const rows = (await resp.json()) as any;
+        if (Array.isArray(rows) && rows.length > 0 && Array.isArray(rows[0])) {
+          const rawBids: [number, number][] = [];
+          const rawAsks: [number, number][] = [];
+          for (const r of rows) {
+            // R0 format: [ORDER_ID, PRICE, AMOUNT] (positive = bid, negative = ask)
+            const px = Number(r[1]);
+            const amt = Number(r[2]);
+            if (px > 0 && amt > 0) rawBids.push([px, amt]);
+            else if (px > 0 && amt < 0) rawAsks.push([px, Math.abs(amt)]);
+          }
+          if (rawBids.length > 0 && rawAsks.length > 0) {
+            return {
+              exchange: exId,
+              symbol,
+              level: 'L3',
+              bids: normalizeLevels(rawBids, false),
+              asks: normalizeLevels(rawAsks, true),
+              l3_orders_count: rawBids.length + rawAsks.length,
+              fetched_at: Date.now(),
+              source: 'bitfinex_l3',
+            };
+          }
+        }
+      }
+    }
+
+    // --- Fast Direct Public L2 for Major Phase 1 Exchanges (avoids slow ccxt loadMarkets) ---
+    if (exId === 'kucoin') {
+      const resp = await fetch(
+        `https://api.kucoin.com/api/v1/market/orderbook/level2_20?symbol=${B}-${Q}`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        if (d?.data?.bids && d?.data?.asks) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(d.data.bids, false),
+            asks: normalizeLevels(d.data.asks, true),
+            fetched_at: Date.now(),
+            source: 'kucoin_l2',
+          };
+        }
+      }
+    } else if (exId === 'gate') {
+      const resp = await fetch(
+        `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${B}_${Q}&limit=${limit}`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        if (d?.bids && d?.asks) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(d.bids, false),
+            asks: normalizeLevels(d.asks, true),
+            fetched_at: Date.now(),
+            source: 'gate_l2',
+          };
+        }
+      }
+    } else if (exId === 'bitget') {
+      const resp = await fetch(
+        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${B}${Q}&type=step0&limit=${limit}`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        if (d?.data?.bids && d?.data?.asks) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(d.data.bids, false),
+            asks: normalizeLevels(d.data.asks, true),
+            fetched_at: Date.now(),
+            source: 'bitget_l2',
+          };
+        }
+      }
+    } else if (exId === 'htx') {
+      const resp = await fetch(
+        `https://api.huobi.pro/market/depth?symbol=${B.toLowerCase()}${Q.toLowerCase()}&type=step0&depth=20`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        if (d?.tick?.bids && d?.tick?.asks) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(d.tick.bids, false),
+            asks: normalizeLevels(d.tick.asks, true),
+            fetched_at: Date.now(),
+            source: 'htx_l2',
+          };
+        }
+      }
+    } else if (exId === 'poloniex') {
+      const resp = await fetch(
+        `https://api.poloniex.com/markets/${B}_${Q}/orderBook?limit=20`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        // Poloniex returns flat arrays [px1, qty1, px2, qty2, ...]
+        const toPairs = (arr: any[]): [number, number][] => {
+          const res: [number, number][] = [];
+          for (let i = 0; i + 1 < (arr?.length ?? 0); i += 2) {
+            res.push([Number(arr[i]), Number(arr[i + 1])]);
+          }
+          return res;
+        };
+        if (Array.isArray(d?.bids) && Array.isArray(d?.asks)) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(toPairs(d.bids), false),
+            asks: normalizeLevels(toPairs(d.asks), true),
+            fetched_at: Date.now(),
+            source: 'poloniex_l2',
+          };
+        }
+      }
+    } else if (exId === 'whitebit') {
+      const resp = await fetch(
+        `https://whitebit.com/api/v4/public/orderbook/${B}_${Q}?limit=${limit}&level=2`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        if (d?.bids && d?.asks) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(d.bids, false),
+            asks: normalizeLevels(d.asks, true),
+            fetched_at: Date.now(),
+            source: 'whitebit_l2',
+          };
+        }
+      }
+    } else if (exId === 'xt') {
+      const resp = await fetch(
+        `https://sapi.xt.com/v4/public/depth?symbol=${B.toLowerCase()}_${Q.toLowerCase()}&limit=${limit}`,
+        { headers, signal: AbortSignal.timeout(5000) },
+      );
+      if (resp.ok) {
+        const d = (await resp.json()) as any;
+        if (d?.result?.bids && d?.result?.asks) {
+          return {
+            exchange: exId,
+            symbol,
+            level: 'L2',
+            bids: normalizeLevels(d.result.bids, false),
+            asks: normalizeLevels(d.result.asks, true),
+            fetched_at: Date.now(),
+            source: 'xt_l2',
+          };
+        }
+      }
+    }
+
     // --- Direct Public L2 for exchanges not in ccxt ---
     if (exId === 'coinex') {
       const resp = await fetch(
