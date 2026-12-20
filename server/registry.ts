@@ -103,6 +103,13 @@ export const PHASE2_API_EXCHANGES: Record<
     wallet_endpoint: 'POST /0/private/DepositMethods & /0/private/WithdrawMethods (API Key)',
     env_keys: ['KRAKEN_API_KEY', 'KRAKEN_API_SECRET'],
   },
+  // Moved from Phase 1 (public /public/products has no deposit/withdraw status fields)
+  phemex: {
+    name: 'Phemex',
+    code: 'PMX',
+    wallet_endpoint: 'Requires authenticated wallet endpoint',
+    env_keys: ['PHEMEX_API_KEY', 'PHEMEX_API_SECRET'],
+  },
 };
 
 export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
@@ -249,17 +256,6 @@ export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
     trade_url_template: 'https://www.digifinex.com/en-ww/trade/{quote}/{base}',
     wallet_api_type: 'ccxt_public',
     wallet_endpoint: 'https://openapi.digifinex.com/v3/currencies',
-  },
-  phemex: {
-    id: 'phemex',
-    name: 'Phemex',
-    code: 'PMX',
-    ccxt_id: 'phemex',
-    ws_supported: true,
-    taker_fee: 0.001,
-    trade_url_template: 'https://phemex.com/spot/trade/{base}{quote}',
-    wallet_api_type: 'ccxt_public',
-    wallet_endpoint: 'https://api.phemex.com/public/products',
   },
   hitbtc: {
     id: 'hitbtc',

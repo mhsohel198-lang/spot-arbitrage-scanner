@@ -188,11 +188,23 @@ export class PublicWalletPoller {
     if (!exMap) return null;
     const upper = coin.toUpperCase();
     if (exMap[upper]) return exMap[upper];
-    // Handle re-denominated ticker prefixes (e.g. 1000PEPE -> PEPE, 10000SHIB -> SHIB, 1MBABYDOGE -> BABYDOGE)
-    const stripped = upper.replace(/^(1000000|100000|10000|1000|1M)/, '');
+
+    // 1. Strip multiplier prefixes across all Phase 1 exchanges:
+    //    e.g. 1000PEPE, 1000XPEPE, 100SHIB, 100XSHIB, 10000SATS, 1000000BABYDOGE, 1MBABYDOGE
+    const stripped = upper.replace(/^(1000000X?|100000X?|10000X?|1000X?|100X?|10X?|1M)/, '');
     if (stripped && stripped !== upper && exMap[stripped]) {
       return exMap[stripped];
     }
+
+    // 2. Reverse lookup: if ticker is base (e.g. PEPE) but exchange wallet lists 1000PEPE / 100PEPE
+    const base = stripped || upper;
+    for (const prefix of ['1000', '100', '10000', '1000000', '1M', '1000X', '100X']) {
+      const candidate = `${prefix}${base}`;
+      if (candidate !== upper && exMap[candidate]) {
+        return exMap[candidate];
+      }
+    }
+
     return null;
   }
 
@@ -350,7 +362,10 @@ export class PublicWalletPoller {
   private async fetchDirectPublic(meta: ExchangeMeta): Promise<Record<string, CoinWalletStatus>> {
     if (!meta.wallet_endpoint) return {};
     const resp = await fetch(meta.wallet_endpoint, {
-      headers: { 'User-Agent': 'SpreadDesk-ArbitrageScanner/1.0' },
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/json',
+      },
       signal: AbortSignal.timeout(25000),
     });
     if (!resp.ok) {
@@ -398,7 +413,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if (exId === 'bitget') {
       for (const item of data?.data ?? []) {
@@ -422,7 +437,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if (exId === 'gate' && Array.isArray(data)) {
       for (const item of data) {
@@ -484,7 +499,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if (exId === 'kraken') {
       for (const info of Object.values<any>(data?.result ?? {})) {
@@ -701,7 +716,7 @@ export class PublicWalletPoller {
             };
           }
           const hasNets = Object.keys(nets).length > 0;
-          out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+          out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
         } else {
           // Legacy v1 fallback
           for (const [coinKey, info] of Object.entries<any>(entry)) {
@@ -763,7 +778,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if (exId === 'ascendex') {
       for (const item of data?.data ?? []) {
@@ -786,7 +801,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if (exId === 'coincatch') {
       for (const item of data?.data ?? []) {
@@ -809,7 +824,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if ((exId === 'hitbtc' || exId === 'bequant') && data && typeof data === 'object') {
       for (const [coinKey, info] of Object.entries<any>(data)) {
@@ -832,7 +847,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     } else if (exId === 'bitvavo' && Array.isArray(data)) {
       for (const item of data) {
@@ -899,7 +914,7 @@ export class PublicWalletPoller {
           };
         }
         const hasNets = Object.keys(nets).length > 0;
-        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
+        out[coin] = makeStatus(coin, hasNets ? anyD : false, hasNets ? anyW : false, nets);
       }
     }
 
