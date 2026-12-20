@@ -73,6 +73,46 @@ export const L2OrderBookModal: React.FC<Props> = ({ opportunity, onClose }) => {
           </div>
         </div>
 
+        <div className="grid grid-cols-2 gap-2.5 border-b border-slate-800 bg-[#0b101b] px-5 py-3 font-mono text-xs sm:grid-cols-5">
+          <div>
+            <div className="text-[10px] text-slate-500">Depth Level</div>
+            <div className="font-bold text-purple-300">
+              {opportunity.depth_level || 'L1'}
+              {opportunity.l3_orders_count ? ` (${opportunity.l3_orders_count} ord)` : ''}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">Buy Liquidity</div>
+            <div className="font-semibold text-emerald-400">
+              ${(opportunity.buy_liquidity_usd ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">Sell Liquidity</div>
+            <div className="font-semibold text-rose-400">
+              ${(opportunity.sell_liquidity_usd ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">Executable USDT</div>
+            <div className="font-bold text-sky-300">
+              ${(opportunity.executable_qty_usdt ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">$50 / $100 Target</div>
+            <div className="text-[11px]">
+              <span className={opportunity.target_50_feasible ? 'text-emerald-400' : 'text-amber-400'}>
+                ${(opportunity.target_50_capital_usd ?? 0).toFixed(0)}
+              </span>
+              <span className="text-slate-600"> / </span>
+              <span className={opportunity.target_100_feasible ? 'text-cyan-400' : 'text-amber-400'}>
+                ${(opportunity.target_100_capital_usd ?? 0).toFixed(0)}
+              </span>
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
           {/* Buy Exchange Asks */}
           <div className="rounded-lg border border-emerald-500/25 bg-[#0b101b] p-3">

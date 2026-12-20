@@ -101,6 +101,16 @@ export interface ArbitrageOpportunity {
   transfer_fee_usd: number;
   net_profit_usd: number;
   book_depth_label: 'Deep' | 'Medium' | 'Thin';
+  depth_level: 'L1' | 'L2' | 'L3';
+  buy_liquidity_usd: number;
+  sell_liquidity_usd: number;
+  executable_qty_usdt: number;
+  max_executable_profit_usd: number;
+  target_50_capital_usd: number | null;
+  target_50_feasible: boolean;
+  target_100_capital_usd: number | null;
+  target_100_feasible: boolean;
+  l3_orders_count?: number;
   cap_50_value: number;
   cap_100_value: number;
   est_liquidity_usd: number;

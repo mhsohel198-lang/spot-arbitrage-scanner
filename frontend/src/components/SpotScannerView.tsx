@@ -802,12 +802,35 @@ export const SpotScannerView: React.FC<Props> = ({
                         </div>
                       </td>
 
-                      {/* Net Profit */}
+                      {/* Net Profit + Exec Liquidity (L1/L2/L3) */}
                       <td className="px-3 py-3 text-right font-mono">
-                        <div className="text-sm font-bold text-emerald-400">
-                          +${opp.net_profit_usd.toFixed(2)}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <span
+                            title={
+                              opp.depth_level === 'L3'
+                                ? `L3 Order-Level Book${opp.l3_orders_count ? ` (${opp.l3_orders_count} orders)` : ''}`
+                                : opp.depth_level === 'L2'
+                                ? 'L2 Multi-Level Order Book Depth'
+                                : 'L1 Best Bid/Ask Top-of-Book'
+                            }
+                            className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                              opp.depth_level === 'L3'
+                                ? 'bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40'
+                                : opp.depth_level === 'L2'
+                                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {opp.depth_level || 'L1'}
+                          </span>
+                          <span className="text-sm font-bold text-emerald-400">
+                            +${opp.net_profit_usd.toFixed(2)}
+                          </span>
                         </div>
-                        <div className="mt-0.5 text-[11px]">
+                        <div
+                          className="mt-0.5 text-[11px]"
+                          title={`Buy-side Liquidity: $${(opp.buy_liquidity_usd ?? 0).toLocaleString()} | Sell-side Liquidity: $${(opp.sell_liquidity_usd ?? 0).toLocaleString()} | Max Executable Profit: $${(opp.max_executable_profit_usd ?? 0).toFixed(2)}`}
+                        >
                           <span
                             className={
                               opp.book_depth_label === 'Thin'
@@ -820,20 +843,64 @@ export const SpotScannerView: React.FC<Props> = ({
                             {opp.book_depth_label}
                           </span>
                           <span className="text-slate-500"> · </span>
-                          <span className="text-amber-300">${opp.transfer_fee_usd.toFixed(2)}</span>
+                          <span className="text-sky-300">
+                            Exec ${(opp.executable_qty_usdt ?? opp.est_liquidity_usd).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">
+                          B:${(opp.buy_liquidity_usd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                          {' · '}
+                          S:${(opp.sell_liquidity_usd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </div>
                       </td>
 
-                      {/* $50 / $100 Cap */}
-                      <td className="px-3 py-3 text-right font-mono text-xs">
-                        <div>
-                          <span className="mr-1.5 text-slate-500">$50</span>
-                          <span className="font-semibold text-emerald-400">${opp.cap_50_value.toFixed(2)}</span>
+                      {/* $50 / $100 Profit Target Capital & Feasibility */}
+                      <td className="px-3 py-3 text-right font-mono text-xs whitespace-nowrap">
+                        <div
+                          title={
+                            opp.target_50_feasible
+                              ? `Order book can fill $50 profit target using $${(opp.target_50_capital_usd ?? opp.cap_50_value).toFixed(2)} USDT`
+                              : `Need $${(opp.target_50_capital_usd ?? opp.cap_50_value).toFixed(2)} USDT for $50 profit, but only $${(opp.executable_qty_usdt ?? 0).toFixed(0)} executable (Max +$${(opp.max_executable_profit_usd ?? 0).toFixed(2)})`
+                          }
+                          className="flex items-center justify-end gap-1"
+                        >
+                          <span className="text-slate-500">$50</span>
+                          <span
+                            className={`font-semibold ${
+                              opp.target_50_feasible ? 'text-emerald-400' : 'text-amber-400/90'
+                            }`}
+                          >
+                            ${(opp.target_50_capital_usd ?? opp.cap_50_value).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </span>
+                          <span className={`text-[10px] ${opp.target_50_feasible ? 'text-emerald-400' : 'text-amber-500'}`}>
+                            {opp.target_50_feasible ? '✓' : '!'}
+                          </span>
                         </div>
-                        <div className="mt-0.5">
-                          <span className="mr-1.5 text-slate-500">$100</span>
-                          <span className="font-semibold text-cyan-400">${opp.cap_100_value.toFixed(2)}</span>
+                        <div
+                          title={
+                            opp.target_100_feasible
+                              ? `Order book can fill $100 profit target using $${(opp.target_100_capital_usd ?? opp.cap_100_value).toFixed(2)} USDT`
+                              : `Need $${(opp.target_100_capital_usd ?? opp.cap_100_value).toFixed(2)} USDT for $100 profit, but only $${(opp.executable_qty_usdt ?? 0).toFixed(0)} executable (Max +$${(opp.max_executable_profit_usd ?? 0).toFixed(2)})`
+                          }
+                          className="mt-0.5 flex items-center justify-end gap-1"
+                        >
+                          <span className="text-slate-500">$100</span>
+                          <span
+                            className={`font-semibold ${
+                              opp.target_100_feasible ? 'text-cyan-400' : 'text-amber-400/80'
+                            }`}
+                          >
+                            ${(opp.target_100_capital_usd ?? opp.cap_100_value).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </span>
+                          <span className={`text-[10px] ${opp.target_100_feasible ? 'text-cyan-400' : 'text-amber-500'}`}>
+                            {opp.target_100_feasible ? '✓' : '!'}
+                          </span>
                         </div>
+                        {opp.max_executable_profit_usd !== undefined && (
+                          <div className="mt-0.5 text-[10px] text-slate-400">
+                            Max +${opp.max_executable_profit_usd.toFixed(2)}
+                          </div>
+                        )}
                       </td>
 
                       {/* Live Lifetime */}

@@ -13,6 +13,11 @@ import {
 } from './models';
 import { formatTradeUrl, PUBLIC_EXCHANGES } from './registry';
 import { TickerSource } from './connectorManager';
+import {
+  OrderBookDepthCache,
+  OrderBookLevel,
+  simulateOrderBookArbitrage,
+} from './orderBookDepth';
 
 const ANTI_SPOOF_ORDER: Record<string, number> = {
   off: 0,
@@ -55,6 +60,7 @@ export function median(values: number[]): number | null {
 export class ArbitrageEngine {
   private connectors: TickerSource;
   private walletPoller: WalletLookup;
+  private depthCache?: OrderBookDepthCache;
   private prevNetPct = new Map<string, number>();
   private prevBuyPrice = new Map<string, number>();
   private prevSellPrice = new Map<string, number>();
@@ -65,9 +71,14 @@ export class ArbitrageEngine {
   public lastCollisionCount = 0;
   public lastScanTs: number = Date.now() / 1000;
 
-  constructor(connectors: TickerSource, walletPoller: WalletLookup) {
+  constructor(
+    connectors: TickerSource,
+    walletPoller: WalletLookup,
+    depthCache?: OrderBookDepthCache,
+  ) {
     this.connectors = connectors;
     this.walletPoller = walletPoller;
+    this.depthCache = depthCache;
   }
 
   public scan(
@@ -271,14 +282,53 @@ export class ArbitrageEngine {
           }
           this.prevNetPct.set(oppId, netPct);
 
+          // Real L1 / L2 / L3 Order Book Liquidity & $50 / $100 Profit Target Simulation
+          const buyBook = this.depthCache?.getFresh(b.exchange, sym) ?? null;
+          const sellBook = this.depthCache?.getFresh(s.exchange, sym) ?? null;
+
+          const l1BuyQty =
+            b.ask_volume > 0 ? b.ask_volume : (b.quote_volume_24h * 0.004) / Math.max(b.ask, 1e-12);
+          const l1SellQty =
+            s.bid_volume > 0 ? s.bid_volume : (s.quote_volume_24h * 0.004) / Math.max(s.bid, 1e-12);
+
+          const asks: [number, number][] =
+            buyBook && buyBook.asks.length > 0 ? buyBook.asks : [[b.ask, Math.max(l1BuyQty, 0)]];
+          const bids: [number, number][] =
+            sellBook && sellBook.bids.length > 0 ? sellBook.bids : [[s.bid, Math.max(l1SellQty, 0)]];
+
+          let depthLevel: OrderBookLevel = 'L1';
+          if (buyBook && sellBook) {
+            depthLevel =
+              buyBook.level === 'L3' || sellBook.level === 'L3' ? 'L3' : 'L2';
+          } else if (buyBook || sellBook) {
+            depthLevel = (buyBook?.level ?? sellBook?.level) === 'L3' ? 'L3' : 'L2';
+          }
+
+          const l3OrdersCount =
+            (buyBook?.l3_orders_count ?? 0) + (sellBook?.l3_orders_count ?? 0) || undefined;
+
+          const sim = simulateOrderBookArbitrage({
+            asks,
+            bids,
+            depthLevel,
+            buyFeeRate: bMeta.taker_fee,
+            sellFeeRate: sMeta.taker_fee,
+            transferFeeUsd: config.include_transfer_fee ? transferFeeUsd : 0,
+          });
+
+          // Refine depthLabel when real L2/L3 executable liquidity is known
+          const finalDepthLabel: 'Deep' | 'Medium' | 'Thin' =
+            depthLevel !== 'L1'
+              ? sim.executable_qty_usdt >= 2500
+                ? 'Deep'
+                : sim.executable_qty_usdt >= 300
+                  ? 'Medium'
+                  : 'Thin'
+              : depthLabel;
+
           const netProfitUsd = roundTo(tradeSize * (netPct / 100), 2);
-          const cap50Raw = 50 * (1 + netPct / 100);
-          const cap100Raw = 100 * (1 + netPct / 100);
-          const cap50 = roundTo(depthLabel !== 'Thin' ? cap50Raw : Math.min(estLiq, cap50Raw), 2);
-          const cap100 = roundTo(
-            depthLabel !== 'Thin' ? cap100Raw : Math.min(estLiq * 2, cap100Raw),
-            2,
-          );
+          const cap50 = sim.target_50_capital_usd ?? 0;
+          const cap100 = sim.target_100_capital_usd ?? 0;
 
           const buyAge = Math.max(0, Math.floor((nowMs - b.timestamp_ms) / 1000));
           const sellAge = Math.max(0, Math.floor((nowMs - s.timestamp_ms) / 1000));
@@ -317,10 +367,20 @@ export class ArbitrageEngine {
             taker_fee_pct: roundTo(takerFeePct, 3),
             transfer_fee_usd: transferFeeUsd,
             net_profit_usd: netProfitUsd,
-            book_depth_label: depthLabel,
+            book_depth_label: finalDepthLabel,
+            depth_level: sim.depth_level,
+            buy_liquidity_usd: sim.buy_liquidity_usd,
+            sell_liquidity_usd: sim.sell_liquidity_usd,
+            executable_qty_usdt: sim.executable_qty_usdt,
+            max_executable_profit_usd: sim.max_executable_profit_usd,
+            target_50_capital_usd: sim.target_50_capital_usd,
+            target_50_feasible: sim.target_50_feasible,
+            target_100_capital_usd: sim.target_100_capital_usd,
+            target_100_feasible: sim.target_100_feasible,
+            l3_orders_count: l3OrdersCount,
             cap_50_value: cap50,
             cap_100_value: cap100,
-            est_liquidity_usd: roundTo(estLiq, 2),
+            est_liquidity_usd: sim.executable_qty_usdt > 0 ? sim.executable_qty_usdt : roundTo(estLiq, 2),
             is_collision: isCollision,
             collision_reason: contractCollision ? 'Contract mismatch' : outlierLabel,
             is_outlier: isOutlier,
@@ -360,6 +420,14 @@ export class ArbitrageEngine {
       if (aPin !== bPin) return aPin - bPin;
       return b.net_pct - a.net_pct;
     });
+
+    // Background L2/L3 depth hydration for top live opportunities (non-blocking)
+    if (this.depthCache) {
+      for (const opp of opportunities.slice(0, 30)) {
+        this.depthCache.enqueue(opp.buy_exchange, opp.pair);
+        this.depthCache.enqueue(opp.sell_exchange, opp.pair);
+      }
+    }
 
     this.lastCollisionCount = collisionCount;
 

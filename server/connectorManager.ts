@@ -7,6 +7,7 @@ import ccxt from 'ccxt';
 import { ExchangeErrorEvent, ExchangeHealthStatus, TickerData } from './models';
 import { ExchangeMeta, PUBLIC_EXCHANGES } from './registry';
 import { PublicWalletPoller } from './walletPoller';
+import { fetchDirectOrL3OrderBook } from './orderBookDepth';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -518,21 +519,37 @@ export class ExchangeConnectorManager implements TickerSource {
     return added;
   }
 
-  public async fetchL2OrderBook(exId: string, symbol: string, limit = 15) {
+  public async fetchL2OrderBook(exId: string, symbol: string, limit = 25) {
     const meta = PUBLIC_EXCHANGES[exId];
     const fallbackFromTicker = () => {
       const t = this.tickers[exId]?.[symbol];
       if (!t) {
-        return { exchange: exId, symbol, bids: [], asks: [], source: 'unavailable' };
+        return { exchange: exId, symbol, bids: [] as [number, number][], asks: [] as [number, number][], source: 'unavailable', level: 'L1' as const };
       }
       return {
         exchange: exId,
         symbol,
-        bids: [[t.bid, Math.max(t.bid_volume, 100 / Math.max(t.bid, 1e-9))]],
-        asks: [[t.ask, Math.max(t.ask_volume, 100 / Math.max(t.ask, 1e-9))]],
+        bids: [[t.bid, Math.max(t.bid_volume, 100 / Math.max(t.bid, 1e-9))]] as [number, number][],
+        asks: [[t.ask, Math.max(t.ask_volume, 100 / Math.max(t.ask, 1e-9))]] as [number, number][],
         source: 'ticker_top',
+        level: 'L1' as const,
       };
     };
+
+    // Try L3 (Coinbase, Bitstamp) or direct public L2 (CoinEx, BitMart, AscendEX, CoinCatch, EXMO)
+    const direct = await fetchDirectOrL3OrderBook(exId, symbol, limit);
+    if (direct && (direct.bids.length > 0 || direct.asks.length > 0)) {
+      return {
+        exchange: exId,
+        symbol,
+        bids: direct.bids,
+        asks: direct.asks,
+        timestamp: direct.fetched_at,
+        source: direct.source,
+        level: direct.level,
+        l3_orders_count: direct.l3_orders_count,
+      };
+    }
 
     if (!meta || !meta.ccxt_id) {
       return fallbackFromTicker();
@@ -562,10 +579,11 @@ export class ExchangeConnectorManager implements TickerSource {
       return {
         exchange: exId,
         symbol,
-        bids: Array.isArray(ob?.bids) ? ob.bids.slice(0, limit) : [],
-        asks: Array.isArray(ob?.asks) ? ob.asks.slice(0, limit) : [],
+        bids: (Array.isArray(ob?.bids) ? ob.bids.slice(0, limit) : []) as [number, number][],
+        asks: (Array.isArray(ob?.asks) ? ob.asks.slice(0, limit) : []) as [number, number][],
         timestamp: ob?.timestamp ?? Date.now(),
         source: 'ccxt_l2',
+        level: 'L2' as const,
       };
     } catch (err) {
       const fallback = fallbackFromTicker();
@@ -575,8 +593,9 @@ export class ExchangeConnectorManager implements TickerSource {
       return {
         exchange: exId,
         symbol,
-        bids: [],
-        asks: [],
+        bids: [] as [number, number][],
+        asks: [] as [number, number][],
+        level: 'L1' as const,
         error: err instanceof Error ? err.message : String(err),
       };
     }

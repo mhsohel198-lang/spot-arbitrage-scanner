@@ -28,6 +28,7 @@ import {
   PUBLIC_EXCHANGES,
 } from './registry';
 import { PublicWalletPoller } from './walletPoller';
+import { OrderBookDepthCache } from './orderBookDepth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,6 +52,7 @@ class ScannerState {
   public config: ScannerConfig;
   public walletPoller: PublicWalletPoller;
   public connectors: ExchangeConnectorManager;
+  public depthCache: OrderBookDepthCache;
   public engine: ArbitrageEngine;
   public analytics: AnalyticsStore;
 
@@ -72,7 +74,10 @@ class ScannerState {
     this.connectors = new ExchangeConnectorManager(this.walletPoller);
     this.walletPoller.onError = (exId, layer, msg) =>
       this.connectors.recordError(exId, layer, msg);
-    this.engine = new ArbitrageEngine(this.connectors, this.walletPoller);
+    this.depthCache = new OrderBookDepthCache((exId, sym, lim) =>
+      this.connectors.fetchL2OrderBook(exId, sym, lim),
+    );
+    this.engine = new ArbitrageEngine(this.connectors, this.walletPoller, this.depthCache);
     this.analytics = new AnalyticsStore();
   }
 
