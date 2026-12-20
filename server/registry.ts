@@ -236,7 +236,7 @@ export const PUBLIC_EXCHANGES: Record<string, ExchangeMeta> = {
     ws_supported: true,
     taker_fee: 0.001,
     trade_url_template: 'https://www.bitrue.com/trade/{base_lower}_{quote_lower}',
-    wallet_api_type: 'ccxt_public',
+    wallet_api_type: 'direct_public',
     wallet_endpoint: 'https://openapi.bitrue.com/api/v1/exchangeInfo',
   },
   digifinex: {

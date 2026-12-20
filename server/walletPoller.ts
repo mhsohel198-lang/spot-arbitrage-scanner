@@ -184,7 +184,16 @@ export class PublicWalletPoller {
   }
 
   public getWallet(exchangeId: string, coin: string): CoinWalletStatus | null {
-    return this.wallets[exchangeId]?.[coin.toUpperCase()] ?? null;
+    const exMap = this.wallets[exchangeId];
+    if (!exMap) return null;
+    const upper = coin.toUpperCase();
+    if (exMap[upper]) return exMap[upper];
+    // Handle re-denominated ticker prefixes (e.g. 1000PEPE -> PEPE, 10000SHIB -> SHIB, 1MBABYDOGE -> BABYDOGE)
+    const stripped = upper.replace(/^(1000000|100000|10000|1000|1M)/, '');
+    if (stripped && stripped !== upper && exMap[stripped]) {
+      return exMap[stripped];
+    }
+    return null;
   }
 
   public countPausedWallets(): number {
@@ -253,20 +262,33 @@ export class PublicWalletPoller {
   }
 
   public async pollExchange(meta: ExchangeMeta): Promise<void> {
-    try {
-      let parsed: Record<string, CoinWalletStatus> = {};
-      if (meta.wallet_api_type === 'direct_public' && meta.wallet_endpoint) {
-        parsed = await this.fetchDirectPublic(meta);
+    const maxAttempts = 2;
+    let lastErr: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        let parsed: Record<string, CoinWalletStatus> = {};
+        if (meta.wallet_api_type === 'direct_public' && meta.wallet_endpoint) {
+          parsed = await this.fetchDirectPublic(meta);
+        }
+        if (Object.keys(parsed).length === 0 && meta.ccxt_id) {
+          parsed = await this.fetchCcxtPublic(meta);
+        }
+        if (Object.keys(parsed).length > 0) {
+          this.wallets[meta.id] = parsed;
+          this.lastSync[meta.id] = Date.now() / 1000;
+          return;
+        }
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 4000 * attempt));
+        }
       }
-      if (Object.keys(parsed).length === 0 && meta.ccxt_id) {
-        parsed = await this.fetchCcxtPublic(meta);
-      }
-      if (Object.keys(parsed).length > 0) {
-        this.wallets[meta.id] = parsed;
-        this.lastSync[meta.id] = Date.now() / 1000;
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+    }
+
+    if (lastErr) {
+      const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
       this.onError?.(meta.id, 'wallet', `Wallet poll failed: ${msg.slice(0, 180)}`);
     }
   }
@@ -282,7 +304,7 @@ export class PublicWalletPoller {
 
     const ex = new CcxtCtor({
       enableRateLimit: true,
-      timeout: 12000,
+      timeout: 22000,
       options: { defaultType: 'spot' },
     });
     try {
@@ -329,7 +351,7 @@ export class PublicWalletPoller {
     if (!meta.wallet_endpoint) return {};
     const resp = await fetch(meta.wallet_endpoint, {
       headers: { 'User-Agent': 'SpreadDesk-ArbitrageScanner/1.0' },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(25000),
     });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status} from ${meta.wallet_endpoint}`);
@@ -855,6 +877,29 @@ export class PublicWalletPoller {
           nets[norm] = existing;
         }
         out[coin] = makeStatus(coin, anyD, anyW, nets);
+      }
+    } else if (exId === 'bitrue' && Array.isArray(data?.coins)) {
+      for (const item of data.coins) {
+        const coin = String(item?.coin ?? '').toUpperCase();
+        if (!coin) continue;
+        const nets: Record<string, NetworkStatus> = {};
+        let anyD = false;
+        let anyW = false;
+        for (const ch of item?.chainDetail ?? []) {
+          const norm = normalizeChain(ch?.chain || coin);
+          const d = toBool(ch?.enableDeposit);
+          const w = toBool(ch?.enableWithdraw);
+          if (d === true) anyD = true;
+          if (w === true) anyW = true;
+          nets[norm] = {
+            network: norm,
+            deposit_enabled: d,
+            withdraw_enabled: w,
+            withdraw_fee: toFloat(ch?.withdrawFee),
+          };
+        }
+        const hasNets = Object.keys(nets).length > 0;
+        out[coin] = makeStatus(coin, hasNets ? anyD : null, hasNets ? anyW : null, nets);
       }
     }
 
