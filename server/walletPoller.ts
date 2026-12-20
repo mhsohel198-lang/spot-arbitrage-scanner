@@ -251,16 +251,30 @@ export class PublicWalletPoller {
     } catch {
       // keep loop alive
     }
-    if (this.running) {
-      this.timer = setTimeout(() => void this.pollCycle(), this.pollIntervalMs);
+    if (!this.running) return;
+
+    // If any active exchange still has 0 wallets (e.g. cold-start hiccup), retry missing ones fast in 20s
+    const missing = Object.values(PUBLIC_EXCHANGES).filter(
+      (m) => m.wallet_api_type !== 'check_only' && this.getWalletCount(m.id) === 0,
+    );
+    if (missing.length > 0) {
+      setTimeout(() => {
+        if (this.running) void this.pollTargets(missing);
+      }, 20_000);
     }
+
+    this.timer = setTimeout(() => void this.pollCycle(), this.pollIntervalMs);
   }
 
   public async pollAllOnce(): Promise<void> {
     const targets = Object.values(PUBLIC_EXCHANGES).filter(
       (m) => m.wallet_api_type !== 'check_only',
     );
-    const concurrency = 5;
+    await this.pollTargets(targets);
+  }
+
+  private async pollTargets(targets: ExchangeMeta[]): Promise<void> {
+    const concurrency = 12;
     let index = 0;
 
     const worker = async () => {
@@ -270,7 +284,7 @@ export class PublicWalletPoller {
       }
     };
 
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, () => worker()));
   }
 
   public async pollExchange(meta: ExchangeMeta): Promise<void> {
@@ -278,24 +292,33 @@ export class PublicWalletPoller {
     let lastErr: unknown = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      try {
-        let parsed: Record<string, CoinWalletStatus> = {};
-        if (meta.wallet_api_type === 'direct_public' && meta.wallet_endpoint) {
+      let parsed: Record<string, CoinWalletStatus> = {};
+
+      if (meta.wallet_api_type === 'direct_public' && meta.wallet_endpoint) {
+        try {
           parsed = await this.fetchDirectPublic(meta);
+        } catch (err) {
+          lastErr = err;
         }
-        if (Object.keys(parsed).length === 0 && meta.ccxt_id) {
+      }
+
+      // Always fall back to ccxt public fetchCurrencies if direct_public failed or returned 0 coins
+      if (Object.keys(parsed).length === 0 && meta.ccxt_id) {
+        try {
           parsed = await this.fetchCcxtPublic(meta);
+        } catch (err) {
+          lastErr = err;
         }
-        if (Object.keys(parsed).length > 0) {
-          this.wallets[meta.id] = parsed;
-          this.lastSync[meta.id] = Date.now() / 1000;
-          return;
-        }
-      } catch (err) {
-        lastErr = err;
-        if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 4000 * attempt));
-        }
+      }
+
+      if (Object.keys(parsed).length > 0) {
+        this.wallets[meta.id] = parsed;
+        this.lastSync[meta.id] = Date.now() / 1000;
+        return;
+      }
+
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 3000 * attempt));
       }
     }
 
