@@ -278,6 +278,9 @@ export class ExchangeConnectorManager implements TickerSource {
       timeout: 15000,
       options: { defaultType: 'spot' },
     });
+    const baseIntervalMs = exId === 'cex' ? 16_000 : 6_000;
+    let errBackoffMs = 12_000;
+
     try {
       h.engine = 'ccxt';
       while (this.isAlive(exId, gen)) {
@@ -300,6 +303,7 @@ export class ExchangeConnectorManager implements TickerSource {
           h.latency_ms = Math.round(latency * 10) / 10;
           h.ticker_count = Object.keys(this.tickers[exId]).length;
           this.heartbeats[exId] = Date.now() / 1000;
+          errBackoffMs = 12_000;
           if (count === 0) {
             await sleep(5000);
           }
@@ -310,9 +314,12 @@ export class ExchangeConnectorManager implements TickerSource {
           const msg = err instanceof Error ? err.message : String(err);
           this.recordError(exId, 'rest', msg);
           this.heartbeats[exId] = Date.now() / 1000;
-          await sleep(10_000);
+          const isRateOrGeo = /403|429|503|rate limit/i.test(msg);
+          await sleep(isRateOrGeo ? Math.max(errBackoffMs, 25_000) : errBackoffMs);
+          errBackoffMs = Math.min(errBackoffMs * 2, 60_000);
+          continue;
         }
-        await sleep(6000);
+        await sleep(baseIntervalMs);
       }
     } finally {
       await ex.close?.().catch(() => {});
@@ -333,11 +340,17 @@ export class ExchangeConnectorManager implements TickerSource {
       return;
     }
 
+    let errBackoffMs = 15_000;
+
     while (this.isAlive(exId, gen)) {
       const t0 = performance.now();
       try {
         const resp = await fetch(meta.public_ticker_url, {
-          headers: { 'User-Agent': 'SpreadDesk-ArbitrageScanner/1.0' },
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'application/json',
+          },
           signal: AbortSignal.timeout(15_000),
         });
         if (!resp.ok) {
@@ -353,6 +366,7 @@ export class ExchangeConnectorManager implements TickerSource {
         h.latency_ms = Math.round(latency * 10) / 10;
         h.ticker_count = Object.keys(this.tickers[exId]).length;
         this.heartbeats[exId] = Date.now() / 1000;
+        errBackoffMs = 15_000;
       } catch (err) {
         if (!this.isAlive(exId, gen)) return;
         h.api_connected = false;
@@ -360,7 +374,9 @@ export class ExchangeConnectorManager implements TickerSource {
         const msg = err instanceof Error ? err.message : String(err);
         this.recordError(exId, 'rest', msg);
         this.heartbeats[exId] = Date.now() / 1000;
-        await sleep(10_000);
+        await sleep(errBackoffMs);
+        errBackoffMs = Math.min(errBackoffMs * 2, 60_000);
+        continue;
       }
       await sleep(6000);
     }
