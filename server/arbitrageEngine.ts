@@ -39,8 +39,11 @@ const FAST_CHAINS = new Set([
   'SUI',
 ]);
 
+const LEVERAGED_TOKEN_RE = /(?:[2-5][LS]|BULL|BEAR|3X|5X)$/;
+
 export interface WalletLookup {
   getWallet(exchangeId: string, coin: string): CoinWalletStatus | null;
+  getWalletCount?(exchangeId: string): number;
   countPausedWallets(): number;
 }
 
@@ -101,6 +104,8 @@ export class ArbitrageEngine {
       if (!exTickers) continue;
       for (const [sym, t] of Object.entries(exTickers)) {
         if (!quotes.has(t.quote) || blacklist.has(sym)) continue;
+        // Skip non-transferable leveraged ETF tokens (e.g. GALA3L, BTC3S, NVDA3L, STRK3S)
+        if (t.base.length > 3 && LEVERAGED_TOKEN_RE.test(t.base)) continue;
         const ageSec = Math.max(0, Math.floor((nowMs - t.timestamp_ms) / 1000));
         if (ageSec > 120) continue; // Ignore stale >2m tickers
         let arr = bySymbol.get(sym);
@@ -224,7 +229,12 @@ export class ArbitrageEngine {
 
           // User filter checkboxes
           if (config.hide_collisions && isCollision) continue;
-          if (config.open_wallets_only && (bwSt === 'Closed' || sdSt === 'Closed')) continue;
+          if (config.open_wallets_only) {
+            if (bwSt === 'Closed' || sdSt === 'Closed') continue;
+            const buySynced = (this.walletPoller.getWalletCount?.(b.exchange) ?? 0) > 0;
+            const sellSynced = (this.walletPoller.getWalletCount?.(s.exchange) ?? 0) > 0;
+            if ((buySynced && bwSt !== 'Open') || (sellSynced && sdSt !== 'Open')) continue;
+          }
           if (config.strict_same_chain && !strictOk) continue;
           if (config.break_even_met && netPct <= breakEvenPct) continue;
           if (config.hide_thin_books && depthLabel === 'Thin') continue;
